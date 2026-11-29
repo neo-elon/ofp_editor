@@ -27,7 +27,7 @@ input[type=file]{display:none}#status{white-space:pre-wrap;line-height:1.65;font
 </head>
 <body>
 <header><div class="wrap"><h1>OFP Editor</h1><p>Operational Flight Plan · PDF 자동 수정</p>
-<p class="release-info"><span>현재 버전 <strong>v2026.11.25.02</strong></span><span>최종 수정 <time datetime="2026-11-25">2026.11.25</time></span></p>
+<p class="release-info"><span>현재 버전 <strong>v2026.11.30.01</strong></span><span>최종 수정 <time datetime="2026-11-30">2026.11.30</time></span></p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -36,7 +36,7 @@ input[type=file]{display:none}#status{white-space:pre-wrap;line-height:1.65;font
 <section class="features" aria-labelledby="features-title"><h2 id="features-title">주요 기능</h2>
 <ul>
 <li>CFP/ATS Route를 비교해 일치하면 (Checked)를 표시하고, 불일치 구간은 빨간 밑줄로 표시합니다.</li>
-<li>CFP Route, DISC, ETD/ETA, 승객 인원 합계 등 필요한 표시를 PDF에 추가합니다.</li>
+<li>CFP Route, DISC, ETD/ETA, EDTO Entry/Exit, 승객 인원 합계 등 필요한 표시를 PDF에 추가합니다.</li>
 <li>Flight Plan, Weather Briefing, NOTAM과 하위 항목의 책갈피를 만듭니다.</li>
 <li>NOTAM의 파란 밑줄 공항 코드를 누르면 본문으로 이동하고, 본문 제목의 코드를 누르면 헤더로 돌아옵니다.</li>
 <li>원본과 결과를 대조한 뒤 정해진 파일명으로 저장하며, 검증에 실패하면 다운로드를 중단합니다.</li>
@@ -145,6 +145,40 @@ async function discLayout(page,text,font){
  const row=matches[0],x=Math.max(...row.items.map(t=>t.transform[4]+t.width))+10;
  for(let size=10;size>=6;size-=.5)if(x+textWidth(font,text,size)+2<=page.view[2])return {x,y:row.y,size};
  abort('DISC FUEL DUE TO 줄 오른쪽에 DISC 값을 표시할 여백이 부족합니다.');
+}
+function edtoEntries(lines){
+ const start=lines.findIndex(line=>/^Entry\s*\/\s*Exit\s*#\s*Airport$/i.test(line.trim()));
+ if(start<0)return [];
+ const entries=[],seen=new Set();
+ for(const raw of lines.slice(start+1)){
+  const row=raw.trim();if(!row||/^-+$/.test(row))continue;
+  const m=row.match(/^(Entry|Exit)\s+point\s+(\d+)\s*:\s*([A-Z]{4})$/i);
+  if(!m){if(/^(Entry|Exit)\s+point\b/i.test(row))abort('EDTO Entry/Exit 형식을 확인하지 못했습니다.');break;}
+  const kind=m[1].toLowerCase()==='entry'?'Entry':'Exit',key=kind+' '+m[2];
+  if(seen.has(key))abort('EDTO Entry/Exit 정보가 중복됩니다.');
+  seen.add(key);entries.push(kind+' point '+m[2]+': '+m[3].toUpperCase());
+ }
+ if(!entries.length||entries.length%2||entries.some((line,i)=>i%2===0?(!line.startsWith('Entry')||entries[i+1]?.match(/^Exit point (\d+):/)?.[1]!==line.match(/^Entry point (\d+):/)?.[1]):!line.startsWith('Exit')))abort('EDTO Entry/Exit 쌍을 확인하지 못했습니다.');
+ return entries;
+}
+async function edtoLayout(page,entries,font,safety){
+ const rows=textRows((await page.getTextContent()).items),heading=rows.find(row=>/^EDTO\s+EQUAL\s+TIME\s+POINT\s+DATA\b/i.test(row.text));
+ if(!heading)abort('EDTO 제목을 찾지 못했습니다.');
+ const existing=rows.flatMap(row=>Array.from(row.text.matchAll(/\b(?:Entry|Exit)\s+point\s+\d+\s*:\s*[A-Z]{4}\b/gi),m=>m[0].replace(/\s+/g,' ').replace(/\s*:\s*/,': ')));
+ if(existing.length){if(existing.join('\n')===entries.join('\n'))return [];abort('OFP에 다른 EDTO Entry/Exit 표시가 이미 있습니다.');}
+ const clear=await safety.whitespace(page,document),size=8,leading=10;
+ const right=Math.max(...heading.items.map(item=>item.transform[4]+item.width));
+ const width=Math.max(...entries.map(line=>textWidth(font,line,size))),maxX=page.view[2]-width-12;
+ const minX=Math.max(right+12,page.view[0]+(page.view[2]-page.view[0])*.55);
+ const preferred=Math.max(minX,page.view[0]+(page.view[2]-page.view[0])*362/612);
+ const bottom=rows.find(row=>row.y<heading.y&&/^MOST\s+CRITICAL\s+FUEL\s+SCENARIO\b/i.test(row.text))?.y;
+ const candidates=[preferred];for(let x=minX;x<=maxX;x+=4)candidates.push(x);
+ for(const x of candidates){
+  if(x>maxX)continue;
+  const positions=entries.map((text,i)=>({text,x,y:heading.y+1.5-i*leading,size}));
+  if(positions.every(({text,x,y})=>y-size*.3-2>Math.max(page.view[1],bottom===undefined?page.view[1]:bottom+10)&&clear([x-2,y-size*.3-2,x+textWidth(font,text,size)+2,y+size+2])))return positions;
+ }
+ abort('EDTO 제목 오른쪽에 Entry/Exit 정보를 표시할 여백이 부족합니다.');
 }
 function routeLayout(annotations,route,result,font,width,height,isClear=()=>true,allowOverlap=false){
  const existing=annotations.filter(a=>a.subtype==='FreeText'&&a.contentsObj?.str.replace(/\s+/g,' ').trim()===route&&a.rect[3]>height-70);
@@ -507,6 +541,13 @@ async function run(file){
   if(cfp.times&&sections['Weather Briefing']!==undefined){
    const p=await editable(sections['Weather Briefing']),t='ETD '+cfp.times[1]+' '+cfp.times[2]+'Z ETA '+cfp.times[3]+' '+cfp.times[4]+'Z';
    p.drawText(t,{x:315,y:p.getHeight()-215,size:10,font,color:lib.rgb(...BLUE)});
+  }
+  const headerEntries=edtoEntries(texts[sections.Header]||[]);
+  if(headerEntries.length){
+   const index=sections.EDTO;
+   if(!validPage(index,read.numPages))abort('Header에 EDTO Entry/Exit 정보가 있지만 OFP EDTO 부분을 찾지 못했습니다.');
+   const source=await read.getPage(index+1),positions=await edtoLayout(source,headerEntries,font,safety);
+   if(positions.length){const p=await editable(index);for(const {text,...position} of positions)p.drawText(text,{...position,font,color:lib.rgb(...BLUE)});}
   }
   const order=['FlightPlan','ATS FLIGHT PLAN','Header','Weather Briefing','Notam 1','Notam 2','Notam 3','FlightInfo','OceanicTracks'];
   const bookmarks=order.filter(k=>validPage(sections[k],read.numPages)).map(k=>({title:k,page:pageMap[sections[k]]}));
