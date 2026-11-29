@@ -27,7 +27,7 @@ input[type=file]{display:none}#status{white-space:pre-wrap;line-height:1.65;font
 </head>
 <body>
 <header><div class="wrap"><h1>OFP Editor</h1><p>Operational Flight Plan · PDF 자동 수정</p>
-<p class="release-info"><span>현재 버전 <strong>v2026.11.30.01</strong></span><span>최종 수정 <time datetime="2026-11-30">2026.11.30</time></span></p>
+<p class="release-info"><span>현재 버전 <strong>v2026.11.30.02</strong></span><span>최종 수정 <time datetime="2026-11-30">2026.11.30</time></span></p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -75,6 +75,13 @@ async function readLines(doc,n){
  const page=await doc.getPage(n+1);
  return textRows((await page.getTextContent()).items).map(row=>row.text);
 }
+function parseRouteCode(lines){
+ const header=lines.findIndex(line=>/\bSELCAL\s+ROUTE\s+PRF\b/i.test(line));
+ if(header<0)return '';
+ const row=lines[header+1]||'';
+ const match=row.match(/\b[A-Z]{2}\s*-\s*[A-Z]{2}\s+([A-Z0-9][A-Z0-9-]{0,15})\s+[A-Z]\s+BRK\b/i);
+ return match?match[1].toUpperCase():'';
+}
 function parseCFP(lines){
  const t=lines.join('\n'),plan=(t.match(/CFP\s+PLAN\s+(\d+)/i)||[])[1];
  const f=t.match(/FLIGHT\s+RELEASE\s+(KAL\d+)\s+([A-Z]{4})\/([A-Z]{4})\s+ON\s+(\d{1,2})\/([A-Z]{3})\/(\d{2})/i);
@@ -85,7 +92,7 @@ function parseCFP(lines){
  const route=arr.join(' ').replace(/\s+/g,' ').trim();
  if(!route.startsWith(f[2])||!route.endsWith(f[3]))abort('CFP Route를 완전히 읽지 못했습니다.');
  const mon=MONTHS.findIndex(m=>m.toUpperCase()===f[5].toUpperCase());if(mon<0)abort('날짜를 읽지 못했습니다.');
- return {plan,flight:f[1],origin:f[2],dest:f[3],date:Number(f[4])+' '+MONTHS[mon]+' '+(2000+Number(f[6])),disc,times,route};
+ return {plan,flight:f[1],origin:f[2],dest:f[3],date:Number(f[4])+' '+MONTHS[mon]+' '+(2000+Number(f[6])),disc,times,route,routeCode:parseRouteCode(lines)};
 }
 function parseATS(lines,dest){
  const t='\n'+lines.join('\n')+'\n',i=t.search(/\n-N\d{4}[A-Z]\d{3}\b/);if(i<0)abort('ATS Route 시작 부분을 찾지 못했습니다.');
@@ -563,7 +570,7 @@ async function run(file){
   const navigation=await notamLinks(read,texts);await layoutNotamUnderlines(read,navigation,document);addNotamLinks(doc,navigation,pageMap,lib,edits);
   const allBookmarks=flattenBookmarks(bookmarks);
   addBookmarks(doc,bookmarks,lib);pct(80);
-  const output=await doc.save({useObjectStreams:false,updateFieldAppearances:false}),name=cfp.plan+' '+cfp.flight+' '+cfp.origin+'-'+cfp.dest+' '+cfp.date+'.pdf';
+  const output=await doc.save({useObjectStreams:false,updateFieldAppearances:false}),name=cfp.plan+' '+cfp.flight+' '+cfp.origin+'-'+cfp.dest+(cfp.routeCode?' '+cfp.routeCode:'')+' '+cfp.date+'.pdf';
   const outputTask=openPDF(pdfjs,output);tasks.push(outputTask);const outputRead=await outputTask.promise;
   const verification=await safety.verify(originalRead,outputRead,{document,edits,allowTextOverlap:true,progress:(n,total)=>{pct(80+Math.round(19*n/total));message('다운로드 전 원본/결과 대조: '+n+' / '+total+'페이지')}});
   await verifyBookmarks(outputRead,bookmarks,pageMap);
