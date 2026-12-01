@@ -27,7 +27,7 @@ input[type=file]{display:none}#status{white-space:pre-wrap;line-height:1.65;font
 </head>
 <body>
 <header><div class="wrap"><h1>OFP Editor</h1><p>Operational Flight Plan · PDF 자동 수정</p>
-<p class="release-info"><span>현재 버전 <strong>v2026.11.30.03</strong></span></p>
+<p class="release-info"><span>현재 버전 <strong>v2026.12.01.01</strong></span></p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -36,7 +36,7 @@ input[type=file]{display:none}#status{white-space:pre-wrap;line-height:1.65;font
 <section class="features" aria-labelledby="features-title"><h2 id="features-title">주요 기능</h2>
 <ul>
 <li>CFP/ATS Route를 비교해 일치하면 (Checked)를 표시하고, 불일치 구간은 빨간 밑줄로 표시합니다.</li>
-<li>CFP Route, DISC, ETD/ETA, EDTO Entry/Exit, 승객 인원 합계 등 필요한 표시를 PDF에 추가합니다.</li>
+<li>CFP Route, DISC, ETD/ETA, EDTO Entry/Exit, TURB/CB 구간 시간, 승객 인원 합계 등 필요한 표시를 PDF에 추가합니다.</li>
 <li>Flight Plan, Weather Briefing, NOTAM과 하위 항목의 책갈피를 만듭니다.</li>
 <li>NOTAM의 파란 밑줄 공항 코드를 누르면 본문으로 이동하고, 본문 제목의 코드를 누르면 헤더로 돌아옵니다.</li>
 <li>원본과 결과를 대조한 뒤 정해진 파일명으로 저장하며, 검증에 실패하면 다운로드를 중단합니다.</li>
@@ -152,6 +152,58 @@ async function discLayout(page,text,font){
  const row=matches[0],x=Math.max(...row.items.map(t=>t.transform[4]+t.width))+10;
  for(let size=10;size>=6;size-=.5)if(x+textWidth(font,text,size)+2<=page.view[2])return {x,y:row.y,size};
  abort('DISC FUEL DUE TO 줄 오른쪽에 DISC 값을 표시할 여백이 부족합니다.');
+}
+function turbWaypointTimes(texts,start,end,dest){
+ const times=new Map();let arrived=false;
+ for(let i=start;i<end&&!arrived;i++)for(const line of texts[i]||[]){
+  const m=line.match(/^([A-Z0-9]{2,15})\s+[EW]\s*\d{3}\s+\d{2}\.\d+\s+\d{3}\s+\/.*?\s+(\d{2})\.([0-5]\d)\s+\d+\/(?:\s|$)/i);
+  if(!m)continue;
+  const name=m[1].toUpperCase(),time=m[2]+':'+m[3];
+  if(!times.has(name))times.set(name,time);else if(times.get(name)!==time)times.set(name,null);
+  if(name===dest){arrived=true;break;}
+ }
+ return arrived?times:new Map();
+}
+function turbRangeLabels(line,times){
+ const labels=[];let missing=0;
+ for(const m of line.matchAll(/\bFROM\s+([A-Z0-9]{2,15})(?:\s*\(\d{1,2}[:.]\d{2}\))?\s+TO\s+([A-Z0-9]{2,15})(?:\s*\(\d{1,2}[:.]\d{2}\))?(?=\s|$|[,.;])/gi)){
+  const existing=Array.from(m[0].matchAll(/\(\d{1,2}[:.]\d{2}\)/g));
+  if(existing.length===2)continue;
+  const a=m[1].toUpperCase(),b=m[2].toUpperCase(),from=times.get(a),to=times.get(b);
+  if(!from||!to||from>to){missing++;continue;}
+  labels.push(a+' ('+from+') TO '+b+' ('+to+')');
+ }
+ return {labels,missing};
+}
+async function turbLayout(read,texts,start,end,times,font,safety){
+ let active=false,missing=0;const placements=[];
+ for(let i=start;i<end;i++){
+  const lines=texts[i]||[];
+  if(!active&&!lines.some(line=>/\bTURB\s*\/\s*CB\b/i.test(line)))continue;
+  const page=await read.getPage(i+1),rows=textRows((await page.getTextContent()).items);
+  let clear;const reserved=[];
+  for(const row of rows){
+   if(/^\s*\d+\.\s+[A-Z]/i.test(row.text)&&active)return {placements,missing};
+   if(/^\s*-?\s*TURB\s*\/\s*CB\b/i.test(row.text))active=true;
+   if(!active)continue;
+   if(/^\s*-?\s*OFP\s+CHG\b/i.test(row.text))return {placements,missing};
+   const result=turbRangeLabels(row.text,times);missing+=result.missing;
+   if(!result.labels.length)continue;
+   clear??=await safety.whitespace(page,document);
+   const text=result.labels.join(' / '),size=10,width=textWidth(font,text,size);
+   const right=Math.max(...row.items.map(item=>item.transform[4]+item.width));
+   const left=Math.min(...row.items.map(item=>item.transform[4]));
+   const candidates=[[right+8,row.y],[left,row.y-12],[left,row.y+12]];
+   const chosen=candidates.find(([x,y])=>{
+    const rect=[x-2,y-size*.3-2,x+width+2,y+size+2];
+    return rect[0]>=page.view[0]&&rect[1]>=page.view[1]&&rect[2]<=page.view[2]&&rect[3]<=page.view[3]&&clear(rect)&&!reserved.some(r=>rect[0]<r[2]&&rect[2]>r[0]&&rect[1]<r[3]&&rect[3]>r[1]);
+   });
+   if(!chosen){missing++;continue;}
+   const [x,y]=chosen;reserved.push([x-2,y-size*.3-2,x+width+2,y+size+2]);
+   placements.push({page:i,text,x,y,size});
+  }
+ }
+ return {placements,missing};
 }
 function edtoEntries(lines){
  const start=lines.findIndex(line=>/^Entry\s*\/\s*Exit\s*#\s*Airport$/i.test(line.trim()));
@@ -556,6 +608,10 @@ async function run(file){
    const source=await read.getPage(index+1),positions=await edtoLayout(source,headerEntries,font,safety);
    if(positions.length){const p=await editable(index);for(const {text,...position} of positions)p.drawText(text,{...position,font,color:lib.rgb(...BLUE)});}
   }
+  const turbTimes=turbWaypointTimes(texts,cfpPage,flightEnd,cfp.dest);
+  const turbEnd=sections['Weather Briefing']>sections.Header?sections['Weather Briefing']:Math.min(read.numPages,sections.Header+8);
+  const turb=await turbLayout(read,texts,sections.Header,turbEnd,turbTimes,font,safety);
+  for(const {page,text,...position} of turb.placements)(await editable(page)).drawText(text,{...position,font,color:lib.rgb(...BLUE)});
   const order=['FlightPlan','ATS FLIGHT PLAN','Header','Weather Briefing','Notam 1','Notam 2','Notam 3','FlightInfo','OceanicTracks'];
   const bookmarks=order.filter(k=>validPage(sections[k],read.numPages)).map(k=>({title:k,page:pageMap[sections[k]]}));
   const weather=bookmarks.find(item=>item.title==='Weather Briefing');
@@ -577,7 +633,7 @@ async function run(file){
   await verifyNotamLinks(outputRead,navigation,pageMap);
   const url=URL.createObjectURL(new Blob([output],{type:'application/pdf'})),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);pct(100);
-  message('완료: '+name+'\nRoute: '+(result.match?'일치 — (Checked) 추가':'불일치 — 빨간 밑줄 표시')+'\n북마크: '+allBookmarks.length+'개\n페이지 검증: '+originalRead.numPages+' → '+outputRead.numPages+(normalized?' (QPDF 정상화)':'')+(verification.overlapPages?.length?'\n주의: 기존 내용과 표시가 겹친 페이지 '+verification.overlapPages.join(', '):'')+'\n원본 파일은 변경되지 않았습니다.',result.match?'ok':'');
+  message('완료: '+name+'\nRoute: '+(result.match?'일치 — (Checked) 추가':'불일치 — 빨간 밑줄 표시')+'\n북마크: '+allBookmarks.length+'개\n페이지 검증: '+originalRead.numPages+' → '+outputRead.numPages+(normalized?' (QPDF 정상화)':'')+(verification.overlapPages?.length?'\n주의: 기존 내용과 표시가 겹친 페이지 '+verification.overlapPages.join(', '):'')+(turb.missing?'\n주의: TURB/CB 시간 미표시 구간 '+turb.missing+'개 (시간 또는 여백 확인 불가)':'')+'\n원본 파일은 변경되지 않았습니다.',result.match?'ok':'');
  }catch(e){progress.style.display='none';message('처리 중단: '+(e.message||String(e))+'\n검증을 통과하지 못해 다운로드하지 않습니다. 원본 PDF는 변경되지 않았습니다.','error');console.error(e)}finally{for(const task of tasks)try{await task.destroy()}catch(e){console.warn('PDF worker 정리 실패',e)}busy=false;choose.disabled=false}
 }
 })();
