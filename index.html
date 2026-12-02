@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.07</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.08</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -305,13 +305,16 @@ async function briefingLayout(read,texts,sections,times,font,safety){
  const placements=[];let missing=0;
  const weather=sections['Weather Briefing'],notamStart=sections['Notam 1']??sections['Notam 2']??sections['Notam 3']??read.numPages;
  const end=sections.FlightInfo>notamStart?sections.FlightInfo:read.numPages;
+ let firstFir=null;
+ for(let i=notamStart;i<end&&!firstFir;i++)for(const line of texts[i]||[]){const h=notamHeading(line);if(h?.startsWith('FIR : ')){firstFir=h.slice(6);break;}}
+ const departureLabel=[...times.airports.values()].flat().find(t=>t.startsWith('ETD '));
  for(let i=0;i<read.numPages;i++){
   const isWeather=weather!==undefined&&i>=weather&&i<notamStart,isNotam=i>=notamStart&&i<end;
   if(!isWeather&&!isNotam)continue;
   function target(line){
    if(isWeather){const m=line.match(/^TAF\s+(?:(?:AMD|COR)\s+)?([A-Z]{4})\b/i);return m?times.airports.get(m[1]):null;}
    const h=notamHeading(line);if(!h||h==='SECY')return null;
-   const [role,code]=h.split(' : ');return role==='FIR'?(times.firs.has(code)?[times.firs.get(code)]:null):times.airports.get(code);
+   const [role,code]=h.split(' : ');return role==='FIR'?(code===firstFir&&departureLabel?[departureLabel]:times.firs.has(code)?[times.firs.get(code)]:null):times.airports.get(code);
   }
   if(!(texts[i]||[]).some(line=>target(line)?.length))continue;
   const page=await read.getPage(i+1);if(page.rotate!==0)continue;
