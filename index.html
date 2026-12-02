@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.33</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.34</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -793,12 +793,12 @@ async function atsGuideLayout(page,lines,font,safety){
  const left=item?item.transform[4]:heading?Math.min(...heading.items.map(t=>t.transform[4])):page.view[0]+20;
  const closing=rows.filter(r=>/\)\s*$/.test(r.text)&&!/^\s*\(FPL/.test(r.text));
  const bottom=(closing.length?Math.min(...closing.map(r=>r.y)):Math.min(...rows.map(r=>r.y)))-18;
- const top=heading?heading.y-18:Math.max(...rows.map(r=>r.y))-18;
+ const top=heading?heading.y-36:Math.max(...rows.map(r=>r.y))-36;
  const columns=[groups.filter(g=>/^ITEM 10/.test(g[0])),groups.filter(g=>/^ITEM 18/.test(g[0])),groups.filter(g=>/^ITEM 19/.test(g[0]))];
  const width=(page.view[2]-left-18)/3;
  for(const size of [10,9.5,9,8.5,8,7.5,7]){
   const leading=size+3;
-  for(const anchor of [bottom,top]){
+  for(const anchor of [...new Set([Math.min(bottom,top),top])]){
    const entries=[];let ok=true;
    for(let col=0;col<3&&ok;col++){
     const x=left+col*width;let y=anchor;
