@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.16</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.17</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -332,14 +332,14 @@ async function briefingLayout(read,texts,sections,times,font,safety){
   function target(line){
    if(isWeather){const m=line.match(/^TAF\s+(?:(?:AMD|COR)\s+)?([A-Z]{4})\b/i);return m?times.airports.get(m[1]):null;}
    const h=notamHeading(line);if(!h||h==='SECY')return null;
-   if(referenceHeadings.has(h))return null;
+   if(!h.startsWith('FIR : ')&&referenceHeadings.has(h))return null;
    const [role,code]=h.split(' : ');
    if(role==='FIR'&&sections['Notam 3']!==undefined&&i>=sections['Notam 3']&&firWindows.has(code))return ['FIR WINDOW '+firWindows.get(code)];
    return role==='FIR'?(code===firstFir&&departureLabel?[departureLabel]:times.firs.has(code)?[times.firs.get(code)]:null):times.airports.get(code);
   }
   const lines=texts[i]||[];
   const referenceHeadings=new Set();
-  if(isNotam){let current=null;for(const line of lines){const h=notamHeading(line);if(h)current=h;if(current&&/\bSEE\s+THE\s+SAME\s+AIRPORT\b/i.test(line))referenceHeadings.add(current);}}
+  if(isNotam){let current=null;for(const line of lines){const h=notamHeading(line);if(h)current=h;if(current&&!current.startsWith('FIR : ')&&/\bSEE\s+THE\s+SAME\s+AIRPORT\b/i.test(line))referenceHeadings.add(current);}}
   const headings=isNotam?lines.map(line=>({line,heading:notamHeading(line)})).filter(v=>v.heading):[];
   const boundary=isNotam&&lines.some(line=>/^(?:END\s+OF\s+)?KOREAN\s+AIR\s+NOTAM\s+PACKAGE\b/i.test(line));
   if(boundary)previousNotam=null;
@@ -359,7 +359,7 @@ async function briefingLayout(read,texts,sections,times,font,safety){
     return m?[code+' '+m[1],m[2].replace(/^(\d{4})-(\d{4})Z/,'$1Z-$2Z')]:[code+' '+label];
    }):[code];
    const size=10,leading=13;
-   for(const offset of [0,-13,-26,-39,-52,-65,-78,13,26,39,52,65,78]){
+   for(const offset of [0,...Array.from({length:15},(_,j)=>-13*(j+1)),...Array.from({length:15},(_,j)=>13*(j+1))]){
     const entries=lines.map((text,j)=>{const width=textWidth(font,text,size),x=page.view[2]-width-18,y=anchor+offset-j*leading;return {text,x,y,size,rect:[x-1,y-size*.25-1,x+width+1,y+size*.78+1]};});
     if(entries.some(({x,y,rect})=>(Math.abs(y-anchor)<1&&x<right+5)||rect[0]<page.view[0]||rect[1]<page.view[1]||rect[3]>page.view[3]||!clear(rect)||reserved.some(r=>rect[0]<r[2]&&rect[2]>r[0]&&rect[1]<r[3]&&rect[3]>r[1])))continue;
     for(const {rect,...entry} of entries){reserved.push(rect);placements.push({page:i,...entry});}return;
@@ -538,7 +538,7 @@ const NOTAM_BRACKET=new RegExp('^\\[\\s*('+NOTAM_ROLE+')\\s*\\]\\s*:?\\s*([A-Z]{
 const NOTAM_COLON=new RegExp('^('+NOTAM_ROLE+')\\s*[:：]\\s*([A-Z]{4})(?=\\s*(?:$|[/,]))','i');
 function notamHeading(line){
  if((line.match(/\b(?:DEP|DEST|ALTN)\s*[:：]/gi)||[]).length>1)return;
- const bracket=line.match(NOTAM_BRACKET),colon=line.match(NOTAM_COLON);
+ const bracket=line.match(NOTAM_BRACKET),colon=line.match(NOTAM_COLON)||line.match(/^\s*(FIR)\s*[:：]\s*([A-Z]{4})\b/i);
  const match=bracket||colon;
  if(match){const label=match[1].toUpperCase().replace(/\s+/g,' ').replace(/^ALTN\s*\d*$/,'ALTN').replace(/^3\s*%\s*ERA$/,'3% ERA');return label+' : '+match[2].toUpperCase()}
  if(/^SECY(?:\s*\/\s*SECURITY\b.*|\s*[:：].*)?$/i.test(line))return 'SECY';
