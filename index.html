@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.21</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.22</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -356,7 +356,7 @@ async function briefingLayout(read,texts,sections,times,font,safety){
   const page=await read.getPage(i+1);if(page.rotate!==0)continue;
   const rows=(await cachedRows(page)),clear=await safety.whitespace(page,document),reserved=[];
   function notamBlock(code,labels,anchor,right=0){
-   const ordered=[...labels].sort((a,b)=>Number(/^EDTO\b/.test(a))-Number(/^EDTO\b/.test(b)));
+   const ordered=labels.map(label=>label.replace(/\s+\+\d+d\b/g,'')).sort((a,b)=>Number(/^EDTO\b/.test(a))-Number(/^EDTO\b/.test(b)));
    const primaryLines=ordered.length?ordered.flatMap(label=>{
     if(label==='TIME N/A')return [code,'TIME N/A'];
     if(label.startsWith('FIR WINDOW '))return [code,label.slice(11)];
@@ -398,7 +398,8 @@ async function briefingLayout(read,texts,sections,times,font,safety){
    const orderedLabels=[...labels].sort((a,b)=>Number(/^EDTO\b/.test(a))-Number(/^EDTO\b/.test(b)));
    let previousY=null;
    for(const label of orderedLabels){
-    const text=code?code+' '+label:label;
+    const cleanLabel=label.replace(/\s+\+\d+d\b/g,'');
+    const text=code?code+' '+cleanLabel:cleanLabel;
     const size=10,width=textWidth(font,text,size),x=page.view[2]-width-18;
     let placed=false;
     const candidates=previousY===null?[0,-11,-22,-33,11,22,33].map(offset=>y+offset):[-11,-22,-33,-44,11,22,33,44].map(offset=>previousY+offset);
