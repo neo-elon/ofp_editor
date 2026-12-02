@@ -26,7 +26,7 @@ input[type=file]{display:none}#status{white-space:pre-wrap;line-height:1.65;font
 </style>
 </head>
 <body>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.01</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.02</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -165,42 +165,63 @@ function turbWaypointTimes(texts,start,end,dest){
 }
 function turbRangeLabels(line,times){
  const labels=[];let missing=0;
- for(const m of line.matchAll(/\bFROM\s+([A-Z0-9]{2,15})(?:\s*\(\d{1,2}[:.]\d{2}\))?\s+TO\s+([A-Z0-9]{2,15})(?:\s*\(\d{1,2}[:.]\d{2}\))?(?=\s|$|[,.;])/gi)){
-  const existing=Array.from(m[0].matchAll(/\(\d{1,2}[:.]\d{2}\)/g));
-  if(existing.length===2)continue;
+ for(const m of line.matchAll(/\bFROM\s+([A-Z0-9]{2,15})(?:\s*\(\d{1,3}[:.]\d{2}\))?\s+TO\s+([A-Z0-9]{2,15})(?:\s*\(\d{1,3}[:.]\d{2}\))?(?=\s|$|[,.;])/gi)){
+  if(Array.from(m[0].matchAll(/\(\d{1,3}[:.]\d{2}\)/g)).length===2)continue;
   const a=m[1].toUpperCase(),b=m[2].toUpperCase(),from=times.get(a),to=times.get(b);
   if(!from||!to||from>to){missing++;continue;}
-  labels.push(a+' ('+from+') TO '+b+' ('+to+')');
+  labels.push(a+'('+from+') ~ '+b+'('+to+')');
  }
  return {labels,missing};
 }
 async function turbLayout(read,texts,start,end,times,font,safety){
  let active=false,missing=0;const placements=[];
  for(let i=start;i<end;i++){
-  const lines=texts[i]||[];
-  if(!active&&!lines.some(line=>/\bTURB\s*\/\s*CB\b/i.test(line)))continue;
-  const page=await read.getPage(i+1),rows=textRows((await page.getTextContent()).items);
-  let clear;const reserved=[];
+  if(!active&&!(texts[i]||[]).some(line=>/\bTURB\s*\/\s*CB\b/i.test(line)))continue;
+  const page=await read.getPage(i+1),rows=textRows((await page.getTextContent()).items),pending=[];
+  let finished=false;
   for(const row of rows){
-   if(/^\s*\d+\.\s+[A-Z]/i.test(row.text)&&active)return {placements,missing};
+   if(active&&(/^\s*\d+\.\s+[A-Z]/i.test(row.text)||/^\s*-?\s*(?:OFP\s+CHG|ROUTE\s*:|MEL\s*\/\s*CDL)\b/i.test(row.text))){finished=true;break;}
    if(/^\s*-?\s*TURB\s*\/\s*CB\b/i.test(row.text))active=true;
    if(!active)continue;
-   if(/^\s*-?\s*OFP\s+CHG\b/i.test(row.text))return {placements,missing};
    const result=turbRangeLabels(row.text,times);missing+=result.missing;
-   if(!result.labels.length)continue;
-   clear??=await safety.whitespace(page,document);
-   const text=result.labels.join(' / '),size=10,width=textWidth(font,text,size);
    const right=Math.max(...row.items.map(item=>item.transform[4]+item.width));
    const left=Math.min(...row.items.map(item=>item.transform[4]));
-   const candidates=[[right+8,row.y],[left,row.y-12],[left,row.y+12]];
-   const chosen=candidates.find(([x,y])=>{
-    const rect=[x-2,y-size*.3-2,x+width+2,y+size+2];
-    return rect[0]>=page.view[0]&&rect[1]>=page.view[1]&&rect[2]<=page.view[2]&&rect[3]<=page.view[3]&&clear(rect)&&!reserved.some(r=>rect[0]<r[2]&&rect[2]>r[0]&&rect[1]<r[3]&&rect[3]>r[1]);
-   });
-   if(!chosen){missing++;continue;}
-   const [x,y]=chosen;reserved.push([x-2,y-size*.3-2,x+width+2,y+size+2]);
-   placements.push({page:i,text,x,y,size});
+   for(const text of result.labels)pending.push({text,row,right,left});
   }
+  if(pending.length){
+   const clear=await safety.whitespace(page,document),reserved=[],remaining=[];
+   function place(item,x,y,size){
+    const width=textWidth(font,item.text,size);
+    // Check actual glyph area, not the larger verification mask: neighboring
+    // printed lines can be close even when their visible glyphs do not overlap.
+    const rect=[x-1,y-size*.25-1,x+width+1,y+size*.78+1];
+    if(x-2<page.view[0]||y-size*.3-2<page.view[1]||x+width+2>page.view[2]||y+size+2>page.view[3]||!clear(rect)||reserved.some(r=>rect[0]<r[2]&&rect[2]>r[0]&&rect[1]<r[3]&&rect[3]>r[1]))return false;
+    reserved.push(rect);placements.push({page:i,text:item.text,x,y,size});return true;
+   }
+   // Give every source line its own same-line space before using nearby gaps.
+   for(const item of pending){
+    let placed=false;
+    for(let size=10;size>=8&&!placed;size-=.5){
+     for(let x=item.right+6;x+textWidth(font,item.text,size)+2<=page.view[2];x+=4){
+      if(place(item,x,item.row.y,size)){placed=true;break;}
+     }
+    }
+    if(!placed)remaining.push(item);
+   }
+   for(const item of remaining){
+    let placed=false;
+    for(let size=10;size>=8&&!placed;size-=.5){
+     for(let d=12;d<=72&&!placed;d+=4)for(const y of [item.row.y-d,item.row.y+d]){
+      for(const x of [item.right+6,item.left,Math.max(item.left,page.view[2]-textWidth(font,item.text,size)-8)]){
+       if(place(item,x,y,size)){placed=true;break;}
+      }
+      if(placed)break;
+     }
+    }
+    if(!placed)missing++;
+   }
+  }
+  if(finished)break;
  }
  return {placements,missing};
 }
