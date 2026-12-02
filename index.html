@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.10</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.11</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -338,7 +338,7 @@ async function briefingLayout(read,texts,sections,times,font,safety){
   const page=await read.getPage(i+1);if(page.rotate!==0)continue;
   const rows=(await cachedRows(page)),clear=await safety.whitespace(page,document),reserved=[];
   if(continuation){
-   const label=continuation.heading+'  '+continuation.labels.join(' / ');
+   const label=continuation.heading.split(' : ').pop()+' '+continuation.labels.join(' / ');
    const text=label.trim(),size=10,width=textWidth(font,text,size),x=page.view[2]-width-18;
    let placed=false;
    for(let offset=18;offset<=90;offset+=11){
@@ -351,7 +351,9 @@ async function briefingLayout(read,texts,sections,times,font,safety){
   for(const row of rows){
    const labels=target(row.text);if(!labels?.length)continue;
    const right=Math.max(...row.items.map(t=>t.transform[4]+t.width));let y=row.y;
-   for(const text of labels){
+   const code=isWeather?row.text.match(/^TAF\s+(?:(?:AMD|COR)\s+)?([A-Z]{4})\b/i)?.[1]:notamHeading(row.text)?.split(' : ')[1];
+   for(const label of labels){
+    const text=code?code+' '+label:label;
     const size=10,width=textWidth(font,text,size),x=page.view[2]-width-18;
     let placed=false;
     for(const offset of [0,11,-11,22,-22,33,-33]){
