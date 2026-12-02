@@ -26,7 +26,7 @@ input[type=file]{display:none}#status{white-space:pre-wrap;line-height:1.65;font
 </style>
 </head>
 <body>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.02</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.03</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -225,6 +225,73 @@ async function turbLayout(read,texts,start,end,times,font,safety){
  }
  return {placements,missing};
 }
+
+function briefingTimes(texts,start,end,cfp){
+ const airports=new Map(),firs=new Map(),ambiguous=new Set();
+ const clock=t=>/^(?:[01]\d|2[0-3])[0-5]\d$/.test(t||'')?Number(t.slice(0,2))*60+Number(t.slice(2)):null;
+ const duration=t=>/^\d{2}\.[0-5]\d$/.test(t||'')?Number(t.slice(0,2))*60+Number(t.slice(3)):null;
+ const fmt=n=>String(Math.floor((n%1440)/60)).padStart(2,'0')+String(n%60).padStart(2,'0')+'Z'+(n>=1440?' +'+Math.floor(n/1440)+'d':'');
+ if(!cfp.times||cfp.times[1]!==cfp.origin||cfp.times[3]!==cfp.dest)return {airports,firs};
+ const etd=clock(cfp.times[2]),eta=clock(cfp.times[4]);if(etd===null||eta===null)return {airports,firs};
+ const rows=[];for(let i=start;i<end;i++)rows.push(...(texts[i]||[]));
+ const trip=duration((rows.find(x=>/^TRIP\s+\d+\s+\d{2}\.\d{2}\b/.test(x))||'').match(/^TRIP\s+\d+\s+(\d{2}\.\d{2})/)?.[1]);
+ const arrival=trip!==null&&((etd+trip)%1440===eta)?etd+trip:null;
+ function add(code,label){if(!airports.has(code))airports.set(code,[]);if(!airports.get(code).includes(label))airports.get(code).push(label);}
+ add(cfp.origin,'ETD '+fmt(etd));if(arrival!==null)add(cfp.dest,'ETA '+fmt(arrival));
+ let base=arrival,refile=false,last=null,refBase=null;
+ for(const row of rows){
+  const w=row.match(/^([A-Z]{4})\s+SUITABLE\s+FROM\s+(\d{4})\s+UTC\s*\/\s*TO\s+(\d{4})\s+UTC\b/i);
+  if(w&&clock(w[2])!==null&&clock(w[3])!==null)add(w[1],'EDTO '+w[2]+'-'+w[3]+'Z');
+  if(/^REFILE\s+FLT\s+PLAN\b/i.test(row)){refile=true;base=null;last=null;refBase=null;}
+  if(refile){
+   const m=row.match(new RegExp('^'+cfp.origin+'\\s+TO\\s+([A-Z0-9]+)\\s+\\d+\\s+(\\d{2}\\.\\d{2})\\s+\\d+\\b'));
+   if(m)refBase={point:m[1],minutes:duration(m[2])};
+   const n=row.match(/^([A-Z0-9]+)\s+TO\s+([A-Z]{4})\s+\d+\s+(\d{2}\.\d{2})\s+\d+\b/);
+   if(n&&refBase&&n[1]===refBase.point&&refBase.minutes!==null&&duration(n[3])!==null){base=etd+refBase.minutes+duration(n[3]);add(n[2],'REFILE ETA '+fmt(base));}
+  }
+  const alt=row.match(/^ALTERNATE\s*-\s*\d+\s+([A-Z]{4})\s+\d+\s+\d+\s+\d+\s+\d+\s+[PM]\d+\s+(\d{2}\.\d{2})\b/);
+  if(alt&&base!==null&&duration(alt[2])!==null)add(alt[1],'ALTN ETA '+fmt(base+duration(alt[2])));
+  const waypoint=row.match(/^[A-Z0-9]{2,15}\s+[EW]\s*\d{3}\s+\d{2}\.\d+\s+\d{3}\s+\/.*?\s+(\d{2}\.[0-5]\d)\s+\d+\/(?:\s|$)/);
+  const fir=row.match(/^\/\s*([A-Z]{4})\s+FIR\b/);
+  if(fir&&last!==null&&!refile){const label='ENTRY '+fmt(etd+last);if(firs.has(fir[1])&&firs.get(fir[1])!==label)ambiguous.add(fir[1]);else firs.set(fir[1],label);}
+  last=waypoint?duration(waypoint[1]):null;
+ }
+ for(const code of ambiguous)firs.delete(code);
+ return {airports,firs};
+}
+async function briefingLayout(read,texts,sections,times,font,safety){
+ const placements=[];let missing=0;
+ const weather=sections['Weather Briefing'],notamStart=sections['Notam 1']??sections['Notam 2']??sections['Notam 3']??read.numPages;
+ const end=sections.FlightInfo??read.numPages;
+ for(let i=0;i<read.numPages;i++){
+  const isWeather=weather!==undefined&&i>=weather&&i<notamStart,isNotam=i>=notamStart&&i<end;
+  if(!isWeather&&!isNotam)continue;
+  function target(line){
+   if(isWeather){const m=line.match(/^TAF\s+(?:(?:AMD|COR)\s+)?([A-Z]{4})\b/i);return m?times.airports.get(m[1]):null;}
+   const h=notamHeading(line);if(!h||h==='SECY')return null;
+   const [role,code]=h.split(' : ');return role==='FIR'?(times.firs.has(code)?[times.firs.get(code)]:null):times.airports.get(code);
+  }
+  if(!(texts[i]||[]).some(line=>target(line)?.length))continue;
+  const page=await read.getPage(i+1);if(page.rotate!==0)continue;
+  const rows=textRows((await page.getTextContent()).items),clear=await safety.whitespace(page,document),reserved=[];
+  for(const row of rows){
+   const labels=target(row.text);if(!labels?.length)continue;
+   const right=Math.max(...row.items.map(t=>t.transform[4]+t.width));let y=row.y;
+   for(const text of labels){
+    const size=10,width=textWidth(font,text,size),x=page.view[2]-width-18;
+    let placed=false;
+    for(const offset of [0,-11,11,-22,22]){
+     const yy=y+offset,rect=[x-1,yy-size*.25-1,x+width+1,yy+size*.78+1];
+     if((offset===0&&x<right+5)||rect[0]<page.view[0]||rect[1]<page.view[1]||rect[2]>page.view[2]||rect[3]>page.view[3]||!clear(rect)||reserved.some(r=>rect[0]<r[2]&&rect[2]>r[0]&&rect[1]<r[3]&&rect[3]>r[1]))continue;
+     reserved.push(rect);placements.push({page:i,text,x,y:yy,size});placed=true;break;
+    }
+    if(!placed)missing++;
+   }
+  }
+ }
+ return {placements,missing};
+}
+
 function edtoEntries(lines){
  const start=lines.findIndex(line=>/^Entry\s*\/\s*Exit\s*#\s*Airport$/i.test(line.trim()));
  if(start<0)return [];
@@ -632,6 +699,8 @@ async function run(file){
   const turbEnd=sections['Weather Briefing']>sections.Header?sections['Weather Briefing']:Math.min(read.numPages,sections.Header+8);
   const turb=await turbLayout(read,texts,sections.Header,turbEnd,turbTimes,font,safety);
   for(const {page,text,...position} of turb.placements)(await editable(page)).drawText(text,{...position,font,color:lib.rgb(...BLUE)});
+  const briefing=await briefingLayout(read,texts,sections,briefingTimes(texts,cfpPage,flightEnd,cfp),font,safety);
+  for(const {page,text,...position} of briefing.placements)(await editable(page)).drawText(text,{...position,font,color:lib.rgb(...BLUE)});
   const order=['FlightPlan','ATS FLIGHT PLAN','Header','Weather Briefing','Notam 1','Notam 2','Notam 3','FlightInfo','OceanicTracks'];
   const bookmarks=order.filter(k=>validPage(sections[k],read.numPages)).map(k=>({title:k,page:pageMap[sections[k]]}));
   const weather=bookmarks.find(item=>item.title==='Weather Briefing');
@@ -653,7 +722,7 @@ async function run(file){
   await verifyNotamLinks(outputRead,navigation,pageMap);
   const url=URL.createObjectURL(new Blob([output],{type:'application/pdf'})),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);pct(100);
-  message('완료: '+name+'\nRoute: '+(result.match?'일치 — (Checked) 추가':'불일치 — 빨간 밑줄 표시')+'\n북마크: '+allBookmarks.length+'개\n페이지 검증: '+originalRead.numPages+' → '+outputRead.numPages+(normalized?' (QPDF 정상화)':'')+(verification.overlapPages?.length?'\n주의: 기존 내용과 표시가 겹친 페이지 '+verification.overlapPages.join(', '):'')+(turb.missing?'\n주의: TURB/CB 시간 미표시 구간 '+turb.missing+'개 (시간 또는 여백 확인 불가)':'')+'\n원본 파일은 변경되지 않았습니다.',result.match?'ok':'');
+  message('완료: '+name+'\nRoute: '+(result.match?'일치 — (Checked) 추가':'불일치 — 빨간 밑줄 표시')+'\n북마크: '+allBookmarks.length+'개\n페이지 검증: '+originalRead.numPages+' → '+outputRead.numPages+(normalized?' (QPDF 정상화)':'')+(verification.overlapPages?.length?'\n주의: 기존 내용과 표시가 겹친 페이지 '+verification.overlapPages.join(', '):'')+(briefing.missing?'\n주의: 기상/NOTAM 시간 표시 여백 부족 '+briefing.missing+'개':'')+(turb.missing?'\n주의: TURB/CB 시간 미표시 구간 '+turb.missing+'개 (시간 또는 여백 확인 불가)':'')+'\n원본 파일은 변경되지 않았습니다.',result.match?'ok':'');
  }catch(e){progress.style.display='none';message('처리 중단: '+(e.message||String(e))+'\n검증을 통과하지 못해 다운로드하지 않습니다. 원본 PDF는 변경되지 않았습니다.','error');console.error(e)}finally{for(const task of tasks)try{await task.destroy()}catch(e){console.warn('PDF worker 정리 실패',e)}busy=false;choose.disabled=false}
 }
 })();
