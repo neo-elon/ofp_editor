@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.22</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.23</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -330,7 +330,7 @@ async function briefingLayout(read,texts,sections,times,font,safety){
   const isWeather=weather!==undefined&&i>=weather&&i<notamStart,isNotam=i>=notamStart&&i<end;
   if(!isWeather&&!isNotam)continue;
   function target(line){
-   if(isWeather){const m=line.match(/^TAF\s+(?:(?:AMD|COR)\s+)?([A-Z]{4})\b/i);return m?(times.airports.get(m[1])||['TIME N/A']):null;}
+   if(isWeather){const m=line.match(/^TAF\s+(?:(?:AMD|COR)\s+)?([A-Z]{4})\b/i);if(!m)return null;const labels=times.airports.get(m[1])||['TIME N/A'];return labels.some(label=>/^(?:ETD|ETA|ALTN ETA)\b/.test(label))?labels.filter(label=>!/^EDTO\b/.test(label)):labels;}
    const h=notamHeading(line);if(!h||h==='SECY')return null;
    if(!h.startsWith('FIR : ')&&referenceHeadings.has(h))return null;
    const [role,code]=h.split(' : ');
