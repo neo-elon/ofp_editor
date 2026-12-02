@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.15</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.16</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -307,7 +307,8 @@ function briefingTimes(texts,start,end,cfp,atsLines=[]){
   }
   for(const [code,label] of fallback)if(!firs.has(code)&&!ambiguous.has(code)&&!conflicts.has(code))firs.set(code,label);
  }
- return {airports,firs};
+ const firOrder=[...firs].map(([code,label])=>{const m=label.match(/(\d{2})(\d{2})Z(?: \+(\d+)d)?$/);return {code,minute:m?Number(m[1])*60+Number(m[2])+1440*Number(m[3]||0):null};}).filter(v=>v.minute!==null).sort((a,b)=>a.minute-b.minute);
+ return {airports,firs,firOrder,etd,arrival};
 }
 async function briefingLayout(read,texts,sections,times,font,safety){
  const placements=[];let missing=0;
@@ -316,6 +317,14 @@ async function briefingLayout(read,texts,sections,times,font,safety){
  let firstFir=null;
  for(let i=notamStart;i<end&&!firstFir;i++)for(const line of texts[i]||[]){const h=notamHeading(line);if(h?.startsWith('FIR : ')){firstFir=h.slice(6);break;}}
  const departureLabel=[...times.airports.values()].flat().find(t=>t.startsWith('ETD '));
+ const firSequence=(times.firOrder||[]).filter(v=>v.code!==firstFir);
+ if(firstFir&&Number.isFinite(times.etd))firSequence.unshift({code:firstFir,minute:times.etd});
+ const firWindows=new Map();
+ const z=n=>String(Math.floor(n%1440/60)).padStart(2,'0')+String(n%60).padStart(2,'0')+'Z'+(n>=1440?' +'+Math.floor(n/1440)+'d':'');
+ for(let j=0;j<firSequence.length;j++){
+  const a=firSequence[j],b=firSequence[j+1]?.minute??times.arrival;
+  if(Number.isFinite(b)&&b>=a.minute)firWindows.set(a.code,z(a.minute)+'-'+z(b));
+ }
  let previousNotam=null;
  for(let i=0;i<read.numPages;i++){
   const isWeather=weather!==undefined&&i>=weather&&i<notamStart,isNotam=i>=notamStart&&i<end;
@@ -324,7 +333,9 @@ async function briefingLayout(read,texts,sections,times,font,safety){
    if(isWeather){const m=line.match(/^TAF\s+(?:(?:AMD|COR)\s+)?([A-Z]{4})\b/i);return m?times.airports.get(m[1]):null;}
    const h=notamHeading(line);if(!h||h==='SECY')return null;
    if(referenceHeadings.has(h))return null;
-   const [role,code]=h.split(' : ');return role==='FIR'?(code===firstFir&&departureLabel?[departureLabel]:times.firs.has(code)?[times.firs.get(code)]:null):times.airports.get(code);
+   const [role,code]=h.split(' : ');
+   if(role==='FIR'&&sections['Notam 3']!==undefined&&i>=sections['Notam 3']&&firWindows.has(code))return ['FIR WINDOW '+firWindows.get(code)];
+   return role==='FIR'?(code===firstFir&&departureLabel?[departureLabel]:times.firs.has(code)?[times.firs.get(code)]:null):times.airports.get(code);
   }
   const lines=texts[i]||[];
   const referenceHeadings=new Set();
@@ -343,6 +354,7 @@ async function briefingLayout(read,texts,sections,times,font,safety){
   function notamBlock(code,labels,anchor,right=0){
    const ordered=[...labels].sort((a,b)=>Number(/^EDTO\b/.test(a))-Number(/^EDTO\b/.test(b)));
    const lines=ordered.length?ordered.flatMap(label=>{
+    if(label.startsWith('FIR WINDOW '))return [code,label.slice(11)];
     const m=label.match(/^(.*?)\s+(\d{4}(?:-\d{4})?Z(?:\s+\+\d+d)?)$/);
     return m?[code+' '+m[1],m[2].replace(/^(\d{4})-(\d{4})Z/,'$1Z-$2Z')]:[code+' '+label];
    }):[code];
