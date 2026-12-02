@@ -123,10 +123,10 @@ async function verify(before,after,{document,edits=[],progress=()=>{},allowTextO
    if(oldPixels[pixel]===newPixels[pixel])continue;
    if(!masked)fail('검증 실패: '+(index+1)+'페이지의 허용된 표시 영역 밖 내용이 변경되었습니다 (픽셀 '+pixel%x.width+', '+Math.floor(pixel/x.width)+'). 다운로드하지 않습니다.');
    if(highlight){
-    const original=[r,g,b],target=[255,114.75,165.75];let channel=0;
+    const original=[r,g,b],target=[255,255,0];let channel=0;
     for(let c=1;c<3;c++)if(Math.abs(target[c]-original[c])>Math.abs(target[channel]-original[channel]))channel=c;
     const alpha=(y.data[offset+channel]-original[channel])/(target[channel]-original[channel]);
-    if(!(alpha>=-.02&&alpha<=.27)||original.some((value,c)=>Math.abs(y.data[offset+c]-(value+alpha*(target[c]-value)))>3))fail('검증 실패: 허용된 붉은 하이라이트 이외의 변경이 있습니다.');
+    if(!(alpha>=-.02&&alpha<=.57)||original.some((value,c)=>Math.abs(y.data[offset+c]-(value+alpha*(target[c]-value)))>3))fail('검증 실패: 허용된 노란 하이라이트 이외의 변경이 있습니다.');
    }
    if(headerUnderline||(allowTextOverlap&&underline)){
     // Permit overlap, but only the blue underline (including antialiasing),
