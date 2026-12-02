@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.18</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.19</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -330,13 +330,13 @@ async function briefingLayout(read,texts,sections,times,font,safety){
   const isWeather=weather!==undefined&&i>=weather&&i<notamStart,isNotam=i>=notamStart&&i<end;
   if(!isWeather&&!isNotam)continue;
   function target(line){
-   if(isWeather){const m=line.match(/^TAF\s+(?:(?:AMD|COR)\s+)?([A-Z]{4})\b/i);return m?times.airports.get(m[1]):null;}
+   if(isWeather){const m=line.match(/^TAF\s+(?:(?:AMD|COR)\s+)?([A-Z]{4})\b/i);return m?(times.airports.get(m[1])||['TIME N/A']):null;}
    const h=notamHeading(line);if(!h||h==='SECY')return null;
    if(!h.startsWith('FIR : ')&&referenceHeadings.has(h))return null;
    const [role,code]=h.split(' : ');
    if(role==='FIR'&&sections['Notam 3']!==undefined&&i>=sections['Notam 3']&&firWindows.has(code))return ['FIR WINDOW '+firWindows.get(code)];
    if(role==='FIR')return code===firstFir&&departureLabel?[departureLabel]:times.firs.has(code)?[times.firs.get(code)]:null;
-   const labels=times.airports.get(code);
+   const labels=times.airports.get(code)||['TIME N/A'];
    const inNotam1=sections['Notam 1']!==undefined&&i>=sections['Notam 1']&&i<Math.min(sections['Notam 2']??end,sections['Notam 3']??end);
    return inNotam1?labels?.filter(label=>!/^EDTO\b/i.test(label)):labels;
   }
@@ -358,6 +358,7 @@ async function briefingLayout(read,texts,sections,times,font,safety){
   function notamBlock(code,labels,anchor,right=0){
    const ordered=[...labels].sort((a,b)=>Number(/^EDTO\b/.test(a))-Number(/^EDTO\b/.test(b)));
    const lines=ordered.length?ordered.flatMap(label=>{
+    if(label==='TIME N/A')return [code,'TIME N/A'];
     if(label.startsWith('FIR WINDOW '))return [code,label.slice(11)];
     const m=label.match(/^(.*?)\s+(\d{4}(?:-\d{4})?Z(?:\s+\+\d+d)?)$/);
     return m?[code+' '+m[1],m[2].replace(/^(\d{4})-(\d{4})Z/,'$1Z-$2Z')]:[code+' '+label];
