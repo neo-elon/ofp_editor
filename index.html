@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.12</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.13</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -341,8 +341,9 @@ async function briefingLayout(read,texts,sections,times,font,safety){
    const label=continuation.heading.split(' : ').pop()+' '+continuation.labels.join(' / ');
    const text=label.trim(),size=10,width=textWidth(font,text,size),x=page.view[2]-width-18;
    let placed=false;
-   for(let offset=18;offset<=90;offset+=11){
-    const y=page.view[3]-offset,rect=[x-1,y-size*.25-1,x+width+1,y+size*.78+1];
+   const anchor=page.view[3]-(page.view[3]-page.view[1])*.2;
+   for(const offset of [0,-11,-22,-33,-44,-55,-66,11,22,33,44,55,66]){
+    const y=anchor+offset,rect=[x-1,y-size*.25-1,x+width+1,y+size*.78+1];
     if(rect[0]<page.view[0]||rect[1]<page.view[1]||rect[3]>page.view[3]||!clear(rect))continue;
     reserved.push(rect);placements.push({page:i,text,x,y,size});placed=true;break;
    }
