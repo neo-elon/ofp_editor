@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.41</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.42</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -762,7 +762,7 @@ function atsCodeGuide(lines){
  const pbn=all.match(/\bPBN\/([A-Z0-9]+)/i);
  const comm={S:'Standard(VHF, VOR, ILS)',N:'No suitable equipment',A:'GBAS',B:'LPV (SBAS)',C:'LORAN C',D:'DME',E1:'FMC WPR ACARS',E2:'D-FIS ACARS',E3:'PDC ACARS',F:'ADF',G:'GNSS',H:'HF RTF',I:'Inertial navigation',J1:'CPDLC ATN VDL2',J2:'CPDLC FANS 1/A HFDL',J3:'CPDLC FANS 1/A VDL A',J4:'CPDLC FANS 1/A VDL2',J5:'CPDLC FANS 1/A SATCOM (INMARSAT)',J6:'CPDLC FANS 1/A MTSAT',J7:'CPDLC FANS 1/A Iridium',K:'MLS',L:'ILS',M1:'SATCOM VOICE(INMARSAT)',M2:'SATVOICE MTSAT',M3:'SATVOICE Iridium',O:'VOR',P1:'CPDLC RCP 400',P2:'CPDLC RCP 240',P3:'SATVOICE RCP 400',P4:'Reserved for RCP',P5:'Reserved for RCP',P6:'Reserved for RCP',P7:'Reserved for RCP',P8:'Reserved for RCP',P9:'Reserved for RCP',R:'PBN approved',T:'TACAN',U:'UHF RTF',V:'VHF RTF',W:'RVSM approved',X:'MNPS approved',Y:'VHF 8.33 kHz',Z:'Other equipment (Item 18)'};
  const sur={N:'No suitable surveillance',A:'Mode A',C:'Mode A/C',E:'Mode S ID/altitude + ADS-B',H:'Mode S ID/altitude + enhanced',I:'Mode S ID only',L:'Mode S ID/altitude + ADS-B/enhanced',P:'Mode S altitude only',S:'Mode S ID/altitude',X:'Mode S without ID/altitude',B1:'ADS-B 1090 MHz OUT',B2:'ADS-B 1090 MHz IN/OUT',U1:'ADS-B UAT OUT',U2:'ADS-B UAT IN/OUT',V1:'ADS-B VDL4 OUT',V2:'ADS-B VDL4 IN/OUT',D1:'ADS-C FANS 1/A',G1:'ADS-C ATN'};
- const nav={A1:'RNAV 10 (RNP 10)',B1:'RNAV 5 all sensors',B2:'RNAV 5 GNSS',B3:'RNAV 5 DME/DME',B4:'RNAV 5 VOR/DME',B5:'RNAV 5 INS/IRS',B6:'RNAV 5 LORAN C',C1:'RNAV 2 all sensors',C2:'RNAV 2 GNSS',C3:'RNAV 2 DME/DME',C4:'RNAV 2 DME/DME/IRU',D1:'RNAV 1 all sensors',D2:'RNAV 1 GNSS',D3:'RNAV 1 DME/DME',D4:'RNAV 1 DME/DME/IRU',L1:'RNP 4',O1:'Basic RNP 1 all sensors',O2:'Basic RNP 1 GNSS',O3:'Basic RNP 1 DME/DME',O4:'Basic RNP 1 DME/DME/IRU',S1:'RNP APCH',S2:'RNP APCH w/ BARO-VNAV',T1:'RNP AR APCH w/ RF(approval)',T2:'RNP AR APCH without RF (approval)'};
+ const nav={A1:'RNAV 10 (RNP 10)',B1:'RNAV 5 all permitted sensors',B2:'RNAV 5 GNSS',B3:'RNAV 5 DME/DME',B4:'RNAV 5 VOR/DME',B5:'RNAV 5 INS/IRS',B6:'RNAV 5 LORAN C',C1:'RNAV 2 all permitted sensors',C2:'RNAV 2 GNSS',C3:'RNAV 2 DME/DME',C4:'RNAV 2 DME/DME/IRU',D1:'RNAV 1 all permitted sensors',D2:'RNAV 1 GNSS',D3:'RNAV 1 DME/DME',D4:'RNAV 1 DME/DME/IRU',L1:'RNP 4',O1:'Basic RNP 1 all permitted sensors',O2:'Basic RNP 1 GNSS',O3:'Basic RNP 1 DME/DME',O4:'Basic RNP 1 DME/DME/IRU',S1:'RNP APCH',S2:'RNP APCH w/ BARO-VNAV',T1:'RNP AR APCH w/ RF(approval)',T2:'RNP AR APCH without RF (approval)'};
  const decode=(raw,map)=>Array.from(raw.replace(/\s/g,'').toUpperCase().matchAll(/[A-Z][0-9]?/g),m=>m[0]+': '+(map[m[0]]||'Not in reference'));
  const groups=[];
  if(equipment){groups.push(['ITEM 10a - COM/NAV',...decode(equipment[1],comm)],['ITEM 10b - SURVEILLANCE Equipment + Capability',...decode(equipment[2],sur)]);}
