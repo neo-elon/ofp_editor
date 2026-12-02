@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.32</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.33</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -788,54 +788,42 @@ function atsCodeGuide(lines){
 async function atsGuideLayout(page,lines,font,safety){
  const groups=atsCodeGuide(lines);if(!groups.length||page.rotate!==0)return [];
  const rows=await cachedRows(page),clear=await safety.whitespace(page,document);
- const closing=rows.filter(r=>/\)\s*$/.test(r.text)&&!/^\s*\(FPL/.test(r.text));
- const fplEnd=closing.length?Math.min(...closing.map(r=>r.y)):Math.min(...rows.map(r=>r.y));
  const heading=rows.find(r=>/COPY\s+OF\s+ATS\s+FPL/i.test(r.text));
- const headingItem=heading?.items.find(t=>/COPY\s+OF\s+ATS/i.test(t.str));
- const left=headingItem?headingItem.transform[4]:heading?Math.min(...heading.items.map(t=>t.transform[4])):page.view[0]+20;
- const bottom=fplEnd-18;
- for(const size of [10,9.5,9,8.5,8,7.5,7]){
-  const leading=size+3;
-  for(const cols of [2,3,4,5,1]){
-   const width=(page.view[2]-left-20)/cols;
-   const items=groups.flatMap(g=>[...g,'']).slice(0,-1);
-   const wrapped=items.flatMap(t=>{if(!t)return [''];const out=[];let line='';for(const word of t.split(' ')){const next=line?line+' '+word:word;if(line&&textWidth(font,next,size)>width-8){out.push(line);line=word;}else line=next;}if(line)out.push(line);return out;});
-   const per=Math.ceil(wrapped.length/cols),entries=[];
-   for(let j=0;j<wrapped.length;j++){const text=wrapped[j];if(!text)continue;const x=left+Math.floor(j/per)*width,y=bottom-(j%per)*leading;entries.push({text,x,y,size});}
-   for(let shift=0;shift<=24;shift+=3){const moved=entries.map(e=>({...e,y:e.y-shift}));if(moved.every(({text,x,y})=>y>page.view[1]+10&&textWidth(font,text,size)<=width-5&&clear([x-1,y-size*.3-1,x+textWidth(font,text,size)+1,y+size+1])))return moved;}
-  }
- }
- // Use free space beside the message as well as below it.
+ const item=heading?.items.find(t=>/COPY\s+OF\s+ATS/i.test(t.str));
+ const left=item?item.transform[4]:heading?Math.min(...heading.items.map(t=>t.transform[4])):page.view[0]+20;
+ const closing=rows.filter(r=>/\)\s*$/.test(r.text)&&!/^\s*\(FPL/.test(r.text));
+ const bottom=(closing.length?Math.min(...closing.map(r=>r.y)):Math.min(...rows.map(r=>r.y)))-18;
  const top=heading?heading.y-18:Math.max(...rows.map(r=>r.y))-18;
+ const columns=[groups.filter(g=>/^ITEM 10/.test(g[0])),groups.filter(g=>/^ITEM 18/.test(g[0])),groups.filter(g=>/^ITEM 19/.test(g[0]))];
+ const width=(page.view[2]-left-18)/3;
  for(const size of [10,9.5,9,8.5,8,7.5,7]){
   const leading=size+3;
-  for(const cols of [3,4,5,2,1]){
-   const width=(page.view[2]-left-18)/cols;
-   const items=groups.flatMap(g=>[...g,'']).slice(0,-1);
-   const entries=[];let col=0,y=top;
-   function place(text){
-    while(col<cols){
-     const x=left+col*width,w=textWidth(font,text,size);
-     if(y<page.view[1]+15){col++;y=top;continue;}
-     const yy=y;y-=leading;
-     if(w<=width-5&&clear([x-1,yy-size*.3-1,x+w+1,yy+size+1])){entries.push({text,x,y:yy,size});return true;}
-    }return false;
-   }
-   let ok=true;
-   for(const item of items){
-    if(!item){y-=leading;continue;}
-    let line='';const wrapped=[];
-    for(const word of item.split(' ')){const next=line?line+' '+word:word;if(line&&textWidth(font,next,size)>width-5){wrapped.push(line);line=word;}else line=next;}
-    if(line)wrapped.push(line);
-    for(const t of wrapped)if(!place(t)){ok=false;break;}
-    if(!ok)break;
+  for(const anchor of [bottom,top]){
+   const entries=[];let ok=true;
+   for(let col=0;col<3&&ok;col++){
+    const x=left+col*width;let y=anchor;
+    for(const group of columns[col]){
+     for(const item of group){
+      let line='';const wrapped=[];
+      for(const word of item.split(' ')){const next=line?line+' '+word:word;if(line&&textWidth(font,next,size)>width-5){wrapped.push(line);line=word;}else line=next;}
+      if(line)wrapped.push(line);
+      for(const text of wrapped){
+       const w=textWidth(font,text,size);
+       if(w>width-5){ok=false;break;}
+       while(y>page.view[1]+15&&!clear([x-1,y-size*.3-1,x+w+1,y+size+1]))y-=2;
+       if(y<=page.view[1]+15){ok=false;break;}
+       entries.push({text,x,y,size});y-=leading;
+      }
+      if(!ok)break;
+     }
+     if(!ok)break;y-=leading;
+    }
    }
    if(ok)return entries;
   }
  }
  return [];
 }
-
 function findATS(texts,cfp,flightInfo){
  const candidates=[];
  for(const [index,lines] of Object.entries(texts)){
