@@ -391,11 +391,12 @@ async function briefingLayout(read,texts,sections,times,font,safety){
    missing++;
   }
   if(continuation&&!lines.some(line=>notamHeading(line)))notamBlock(continuation.heading.split(' : ').pop(),continuation.labels,page.view[3]-(page.view[3]-page.view[1])*.2);
+  const displayedHeadings=new Set();
   for(const row of rows){
    const labels=target(row.text);if(!labels?.length)continue;
    const right=Math.max(...row.items.map(t=>t.transform[4]+t.width));let y=row.y;
    const code=isWeather?row.text.match(/^TAF\s+(?:(?:AMD|COR)\s+)?([A-Z]{4})\b/i)?.[1]:notamHeading(row.text)?.split(' : ')[1];
-   if(isNotam){notamBlock(code,labels,y,right);continue;}
+   if(isNotam){const heading=notamHeading(row.text);if(displayedHeadings.has(heading))continue;displayedHeadings.add(heading);notamBlock(code,labels,y,right);continue;}
    const orderedLabels=[...labels].sort((a,b)=>Number(/^EDTO\b/.test(a))-Number(/^EDTO\b/.test(b)));
    let previousY=null;
    for(const label of orderedLabels){
@@ -562,6 +563,7 @@ const NOTAM_ROLE='REFILE(?:\\s+(?:DEP|DEST|ALTN\\s*\\d*|ERA))?|DEP|DEST|ALTN\\s*
 const NOTAM_BRACKET=new RegExp('^\\[\\s*('+NOTAM_ROLE+')\\s*\\]\\s*:?\\s*([A-Z]{4})\\b','i');
 const NOTAM_COLON=new RegExp('^('+NOTAM_ROLE+')\\s*[:：]\\s*([A-Z]{4})(?=\\s*(?:$|[/,]))','i');
 function notamHeading(line){
+ if(/^\s*FIR\s*[:：]\s*[A-Z]{4}(?:\s+[A-Z]{4})+\s*$/i.test(line))return null;
  if((line.match(/\b(?:DEP|DEST|ALTN)\s*[:：]/gi)||[]).length>1)return;
  const bracket=line.match(NOTAM_BRACKET),colon=line.match(NOTAM_COLON)||line.match(/^\s*(FIR)\s*[:：]\s*([A-Z]{4})\b/i);
  const match=bracket||colon;
