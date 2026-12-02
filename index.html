@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.27</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.28</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -777,7 +777,7 @@ async function atsGuideLayout(page,lines,font,safety){
  const bottom=Math.min(...rows.map(r=>r.y))-18;
  for(const size of [9,8.5,8,7.5,7,6.5,6]){
   const leading=size+3;
-  for(const cols of [2,3,1,4]){
+  for(const cols of [2,3,4,5,1]){
    const width=(page.view[2]-page.view[0]-40)/cols;
    const items=groups.flatMap(g=>[...g,'']).slice(0,-1);
    const wrapped=items.flatMap(t=>{if(!t)return [''];const out=[];let line='';for(const word of t.split(' ')){const next=line?line+' '+word:word;if(line&&textWidth(font,next,size)>width-8){out.push(line);line=word;}else line=next;}if(line)out.push(line);return out;});
