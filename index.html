@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.46</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.47</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -442,7 +442,7 @@ async function addPlanHighlights(read,doc,pageMap,texts,start,end,lib,edits){
   for(const row of (await cachedRows(source)))for(const [a,b] of planHighlightFields(row.text)){
    const [left,bottom,right,top]=rowRect(row,a,b),rect=[left,bottom,right,top];
    if(!rect.every(Number.isFinite)||left<0||bottom<0||right>page.getWidth()||top>page.getHeight())abort('MSA/SR 하이라이트 위치 오류');
-   page.drawRectangle({x:left,y:bottom,width:right-left,height:top-bottom,color:lib.rgb(1,.45,.65),opacity:.25,borderWidth:0});
+   page.drawRectangle({x:left,y:bottom,width:right-left,height:top-bottom,color:lib.rgb(1,1,0),opacity:.55,borderWidth:0});
    edits.push({page:i,kind:'planHighlight',rect:[left-1,bottom-1,right+1,top+1]});count++;
   }
  }
