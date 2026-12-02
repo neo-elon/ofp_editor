@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.17</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.18</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -335,7 +335,10 @@ async function briefingLayout(read,texts,sections,times,font,safety){
    if(!h.startsWith('FIR : ')&&referenceHeadings.has(h))return null;
    const [role,code]=h.split(' : ');
    if(role==='FIR'&&sections['Notam 3']!==undefined&&i>=sections['Notam 3']&&firWindows.has(code))return ['FIR WINDOW '+firWindows.get(code)];
-   return role==='FIR'?(code===firstFir&&departureLabel?[departureLabel]:times.firs.has(code)?[times.firs.get(code)]:null):times.airports.get(code);
+   if(role==='FIR')return code===firstFir&&departureLabel?[departureLabel]:times.firs.has(code)?[times.firs.get(code)]:null;
+   const labels=times.airports.get(code);
+   const inNotam1=sections['Notam 1']!==undefined&&i>=sections['Notam 1']&&i<Math.min(sections['Notam 2']??end,sections['Notam 3']??end);
+   return inNotam1?labels?.filter(label=>!/^EDTO\b/i.test(label)):labels;
   }
   const lines=texts[i]||[];
   const referenceHeadings=new Set();
@@ -346,7 +349,8 @@ async function briefingLayout(read,texts,sections,times,font,safety){
   const continuation=isNotam&&!headings.length&&!boundary?previousNotam:null;
   if(headings.length){
    const last=headings[headings.length-1];
-   previousNotam=last.heading==='SECY'||referenceHeadings.has(last.heading)?null:{heading:last.heading,labels:target(last.line)||[]};
+   const lastLabels=target(last.line)||[];
+   previousNotam=last.heading==='SECY'||referenceHeadings.has(last.heading)||(!lastLabels.length&&sections['Notam 1']!==undefined&&i>=sections['Notam 1']&&i<Math.min(sections['Notam 2']??end,sections['Notam 3']??end))?null:{heading:last.heading,labels:lastLabels};
   }
   if(!continuation&&!lines.some(line=>target(line)?.length))continue;
   const page=await read.getPage(i+1);if(page.rotate!==0)continue;
