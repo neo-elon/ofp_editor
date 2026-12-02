@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.44</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.45</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -768,6 +768,7 @@ function atsCodeGuide(lines){
  if(equipment){groups.push(['ITEM 10a - COM/NAV',...decode(equipment[1],comm)],['ITEM 10b - SURVEILLANCE Equipment + Capability',...decode(equipment[2],sur)]);}
  if(pbn)groups.push(['ITEM 18 - PBN',...decode(pbn[1],nav)]);
  const extra=[];for(const m of all.matchAll(/\b(NAV|COM|DAT|SUR)\/(.*?)(?=\s+[A-Z]{2,8}\/|\)|$)/g))extra.push(m[1]+'/'+m[2].trim());
+ if(extra.some(t=>/^SUR\//i.test(t)&&/\bRSP180\b/i.test(t)))extra.push('RSP180: Required Surveillance Performance 180');
  if(extra.some(t=>/^SUR\//i.test(t)&&/\b260B\b/i.test(t)))extra.push('260B: RTCA DO-260B (ADS-B Version 2)');
  if(extra.some(t=>/^SUR\//i.test(t)&&/\bCANMANDATE\b/i.test(t)))extra.push('CANMANDATE: Canadian ADS-B mandate compliant');
  if(extra.length)groups.push(['ITEM 18 - OTHER',...extra]);
