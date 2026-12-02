@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.19</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.20</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -335,7 +335,7 @@ async function briefingLayout(read,texts,sections,times,font,safety){
    if(!h.startsWith('FIR : ')&&referenceHeadings.has(h))return null;
    const [role,code]=h.split(' : ');
    if(role==='FIR'&&sections['Notam 3']!==undefined&&i>=sections['Notam 3']&&firWindows.has(code))return ['FIR WINDOW '+firWindows.get(code)];
-   if(role==='FIR')return code===firstFir&&departureLabel?[departureLabel]:times.firs.has(code)?[times.firs.get(code)]:null;
+   if(role==='FIR')return code===firstFir&&departureLabel?[departureLabel]:times.firs.has(code)?[times.firs.get(code)]:['TIME N/A'];
    const labels=times.airports.get(code)||['TIME N/A'];
    const inNotam1=sections['Notam 1']!==undefined&&i>=sections['Notam 1']&&i<Math.min(sections['Notam 2']??end,sections['Notam 3']??end);
    return inNotam1?labels?.filter(label=>!/^EDTO\b/i.test(label)):labels;
@@ -357,18 +357,36 @@ async function briefingLayout(read,texts,sections,times,font,safety){
   const rows=(await cachedRows(page)),clear=await safety.whitespace(page,document),reserved=[];
   function notamBlock(code,labels,anchor,right=0){
    const ordered=[...labels].sort((a,b)=>Number(/^EDTO\b/.test(a))-Number(/^EDTO\b/.test(b)));
-   const lines=ordered.length?ordered.flatMap(label=>{
+   const primaryLines=ordered.length?ordered.flatMap(label=>{
     if(label==='TIME N/A')return [code,'TIME N/A'];
     if(label.startsWith('FIR WINDOW '))return [code,label.slice(11)];
     const m=label.match(/^(.*?)\s+(\d{4}(?:-\d{4})?Z(?:\s+\+\d+d)?)$/);
     return m?[code+' '+m[1],m[2].replace(/^(\d{4})-(\d{4})Z/,'$1Z-$2Z')]:[code+' '+label];
    }):[code];
    const size=10,leading=13;
+   const splitLines=primaryLines.flatMap(t=>{const m=t.match(/^(\d{4}Z(?: \+\d+d)?)-(\d{4}Z(?: \+\d+d)?)$/);return m?['ENTRY '+m[1],'EXIT '+m[2]]:[t];});
+   const variants=[primaryLines,splitLines,splitLines.map(t=>t.replace(/^(ENTRY|EXIT) /,''))];
+   for(const lines of variants){
    for(const offset of [0,...Array.from({length:15},(_,j)=>-13*(j+1)),...Array.from({length:15},(_,j)=>13*(j+1))]){
     const entries=lines.map((text,j)=>{const width=textWidth(font,text,size),x=page.view[2]-width-18,y=anchor+offset-j*leading;return {text,x,y,size,rect:[x-1,y-size*.25-1,x+width+1,y+size*.78+1]};});
     if(entries.some(({x,y,rect})=>(Math.abs(y-anchor)<1&&x<right+5)||rect[0]<page.view[0]||rect[1]<page.view[1]||rect[3]>page.view[3]||!clear(rect)||reserved.some(r=>rect[0]<r[2]&&rect[2]>r[0]&&rect[1]<r[3]&&rect[3]>r[1])))continue;
     for(const {rect,...entry} of entries){reserved.push(rect);placements.push({page:i,...entry});}return;
    }
+   }
+   // Last resort: use separate clear lines, preserving reading order and original text.
+   const compact=splitLines.map(t=>t.replace(/^(ENTRY|EXIT) /,''));
+   const staged=[];let top=Math.min(anchor+26,page.view[3]-15);
+   for(const text of compact){
+    const width=textWidth(font,text,size),x=page.view[2]-width-18;
+    let found=null;
+    for(let y=top;y>=Math.max(page.view[1]+5,anchor-260);y-=2){
+     const rect=[x-1,y-size*.25-1,x+width+1,y+size*.78+1];
+     if(rect[0]<page.view[0]||rect[3]>page.view[3]||!clear(rect)||reserved.some(r=>rect[0]<r[2]&&rect[2]>r[0]&&rect[1]<r[3]&&rect[3]>r[1]))continue;
+     found={text,x,y,size,rect};break;
+    }
+    if(!found)break;staged.push(found);top=found.y-leading;
+   }
+   if(staged.length===compact.length){for(const {rect,...entry} of staged){reserved.push(rect);placements.push({page:i,...entry});}return;}
    missing++;
   }
   if(continuation)notamBlock(continuation.heading.split(' : ').pop(),continuation.labels,page.view[3]-(page.view[3]-page.view[1])*.2);
