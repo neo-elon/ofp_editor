@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.28</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.29</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -774,16 +774,18 @@ function atsCodeGuide(lines){
 async function atsGuideLayout(page,lines,font,safety){
  const groups=atsCodeGuide(lines);if(!groups.length||page.rotate!==0)return [];
  const rows=await cachedRows(page),clear=await safety.whitespace(page,document);
- const bottom=Math.min(...rows.map(r=>r.y))-18;
+ const closing=rows.filter(r=>/\)\s*$/.test(r.text)&&!/^\s*\(FPL/.test(r.text));
+ const fplEnd=closing.length?Math.min(...closing.map(r=>r.y)):Math.min(...rows.map(r=>r.y));
+ const bottom=fplEnd-12;
  for(const size of [9,8.5,8,7.5,7,6.5,6]){
-  const leading=size+3;
+  const leading=size+1.5;
   for(const cols of [2,3,4,5,1]){
    const width=(page.view[2]-page.view[0]-40)/cols;
-   const items=groups.flatMap(g=>[...g,'']).slice(0,-1);
+   const items=groups.flatMap(g=>g);
    const wrapped=items.flatMap(t=>{if(!t)return [''];const out=[];let line='';for(const word of t.split(' ')){const next=line?line+' '+word:word;if(line&&textWidth(font,next,size)>width-8){out.push(line);line=word;}else line=next;}if(line)out.push(line);return out;});
    const per=Math.ceil(wrapped.length/cols),entries=[];
    for(let j=0;j<wrapped.length;j++){const text=wrapped[j];if(!text)continue;const x=page.view[0]+20+Math.floor(j/per)*width,y=bottom-(j%per)*leading;entries.push({text,x,y,size});}
-   if(entries.every(({text,x,y})=>y>page.view[1]+15&&textWidth(font,text,size)<=width-5&&clear([x-1,y-size*.3-1,x+textWidth(font,text,size)+1,y+size+1])))return entries;
+   for(let shift=0;shift<=24;shift+=3){const moved=entries.map(e=>({...e,y:e.y-shift}));if(moved.every(({text,x,y})=>y>page.view[1]+10&&textWidth(font,text,size)<=width-5&&clear([x-1,y-size*.3-1,x+textWidth(font,text,size)+1,y+size+1])))return moved;}
   }
  }
  return [];
