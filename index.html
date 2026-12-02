@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.37</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.38</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -779,7 +779,7 @@ function atsCodeGuide(lines){
   for(const [key,title,map] of [['R','Radio',{U:'UHF',V:'VHF',E:'ELT'}],['S','Survival',{P:'Polar',D:'Desert',M:'Maritime',J:'Jungle'}],['J','Life jackets',{L:'Lights',F:'Fluorescent',U:'UHF',V:'VHF'}]]){
    if(!fields.has(key))continue;const v=fields.get(key);supplementary.push(key+'/'+v+': '+title+(v?' - '+Array.from(v.replace(/\s/g,''),c=>map[c]||c).join(', '):' - Not specified'));
   }
-  if(fields.has('D')){const v=fields.get('D'),m=v.match(/^(\d+)\s+(\d+)(?:\s+(C))?(?:\s+(.*))?$/);if(m){supplementary.push('D/'+Number(m[1])+' '+Number(m[2])+': '+Number(m[1])+' Dinghies, '+Number(m[2])+' Persons');if(m[4])supplementary.push((m[3]?'C ':'')+m[4]+': Color '+m[4].toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()));else if(m[3])supplementary.push('C: Covered');}else supplementary.push('D/'+v+': Dinghy details');}
+  if(fields.has('D')){const v=fields.get('D'),m=v.match(/^(\d+)\s+(\d+)(?:\s+(C))?(?:\s+(.*))?$/);if(m){supplementary.push('D/'+Number(m[1])+' '+Number(m[2])+(m[3]?' C':'')+(m[4]?' '+m[4]:'')+': '+Number(m[1])+' Dinghies, '+Number(m[2])+' Persons'+(m[4]?', Color '+m[4].toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()):m[3]?', Covered':''));}else supplementary.push('D/'+v+': Dinghy details');}
   if(fields.has('A'))supplementary.push('A/'+fields.get('A')+': Aircraft Color');
  }
  if(supplementary.length)groups.push(['ITEM 19 - SUPPLEMENTARY',...supplementary]);
