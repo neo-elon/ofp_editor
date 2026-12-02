@@ -26,7 +26,7 @@ input[type=file]{display:none}#status{white-space:pre-wrap;line-height:1.65;font
 </style>
 </head>
 <body>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.03</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.04</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -43,7 +43,7 @@ input[type=file]{display:none}#status{white-space:pre-wrap;line-height:1.65;font
 </section><p class="note">PDF는 서버로 업로드되지 않고 이 기기의 브라우저에서 처리됩니다. 원본은 변경하지 않습니다. 현재 버전은 처음 접속할 때 인터넷 연결이 필요하며, 오프라인 캐시 기능은 아직 포함되지 않았습니다. 회사 보안 규정을 확인하세요.</p></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="pdf-safety.js?v=4608017edafa9f37"></script>
+<script src="pdf-safety.js?v=c85dce3b04aebce95"></script>
 <script>
 (function(){
 'use strict';
@@ -290,6 +290,38 @@ async function briefingLayout(read,texts,sections,times,font,safety){
   }
  }
  return {placements,missing};
+}
+
+
+function planHighlightFields(line){
+ const m=line.match(/^\d{4}\s+[NS]\d{2}\s+\d{2}\.\d+\s+\d{3}\s+(?:CLB|DSC|\d{3})\s+(?:---|\d{3})\/(\d{3})\s+\d{4}\s+\d{2}\s+(?:\d{5}[PM]\d{3}|\.{9})\s+(\d{2}|\.{2})\s+(?:\d{3}|\.{3})\s+\d{3}\s+\d{3}\s*$/);
+ const fields=[];
+ if(m){
+  const msa=line.indexOf('/'+m[1])+1;
+  if(Number(m[1])>=100)fields.push([msa,msa+3]);
+  if(/^\d{2}$/.test(m[2])&&Number(m[2])>=5){
+   const sr=line.match(/(?:\d{5}[PM]\d{3}|\.{9})\s+(\d{2})\s+/);
+   if(sr){const at=sr.index+sr[0].lastIndexOf(sr[1]);fields.push([at,at+2]);}
+  }
+ }
+ const alt=line.match(/^ALTERNATE\s*-\s*\d+\s+[A-Z]{4}\s+(\d{3})\s+\d{3}\s+\d{4}\s+\d{3}\s+[PM]\d{3}\s+\d{2}\.\d{2}\s+\d+\s*$/);
+ if(alt&&Number(alt[1])>=100){const at=line.indexOf(alt[1],line.search(/[A-Z]{4}\s+\d{3}\s/)+4);fields.push([at,at+3]);}
+ return fields;
+}
+async function addPlanHighlights(read,doc,pageMap,texts,start,end,lib,edits){
+ let count=0;
+ for(let i=start;i<end;i++){
+  if(!(texts[i]||[]).some(line=>planHighlightFields(line).length))continue;
+  const source=await read.getPage(i+1),page=doc.getPage(pageMap[i]);
+  if(source.rotate!==0||source.view[0]!==0||source.view[1]!==0||source.view[2]!==page.getWidth()||source.view[3]!==page.getHeight())abort('MSA/SR 하이라이트 페이지 좌표를 확인하지 못했습니다.');
+  for(const row of textRows((await source.getTextContent()).items))for(const [a,b] of planHighlightFields(row.text)){
+   const [left,bottom,right,top]=rowRect(row,a,b),rect=[left,bottom,right,top];
+   if(!rect.every(Number.isFinite)||left<0||bottom<0||right>page.getWidth()||top>page.getHeight())abort('MSA/SR 하이라이트 위치 오류');
+   page.drawRectangle({x:left,y:bottom,width:right-left,height:top-bottom,color:lib.rgb(1,.45,.65),opacity:.25,borderWidth:0});
+   edits.push({page:i,kind:'planHighlight',rect:[left-1,bottom-1,right+1,top+1]});count++;
+  }
+ }
+ return count;
 }
 
 function edtoEntries(lines){
@@ -701,6 +733,7 @@ async function run(file){
   for(const {page,text,...position} of turb.placements)(await editable(page)).drawText(text,{...position,font,color:lib.rgb(...BLUE)});
   const briefing=await briefingLayout(read,texts,sections,briefingTimes(texts,cfpPage,flightEnd,cfp),font,safety);
   for(const {page,text,...position} of briefing.placements)(await editable(page)).drawText(text,{...position,font,color:lib.rgb(...BLUE)});
+  const highlightCount=await addPlanHighlights(read,doc,pageMap,texts,cfpPage,flightEnd,lib,edits);
   const order=['FlightPlan','ATS FLIGHT PLAN','Header','Weather Briefing','Notam 1','Notam 2','Notam 3','FlightInfo','OceanicTracks'];
   const bookmarks=order.filter(k=>validPage(sections[k],read.numPages)).map(k=>({title:k,page:pageMap[sections[k]]}));
   const weather=bookmarks.find(item=>item.title==='Weather Briefing');
@@ -722,7 +755,7 @@ async function run(file){
   await verifyNotamLinks(outputRead,navigation,pageMap);
   const url=URL.createObjectURL(new Blob([output],{type:'application/pdf'})),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);pct(100);
-  message('완료: '+name+'\nRoute: '+(result.match?'일치 — (Checked) 추가':'불일치 — 빨간 밑줄 표시')+'\n북마크: '+allBookmarks.length+'개\n페이지 검증: '+originalRead.numPages+' → '+outputRead.numPages+(normalized?' (QPDF 정상화)':'')+(verification.overlapPages?.length?'\n주의: 기존 내용과 표시가 겹친 페이지 '+verification.overlapPages.join(', '):'')+(briefing.missing?'\n주의: 기상/NOTAM 시간 표시 여백 부족 '+briefing.missing+'개':'')+(turb.missing?'\n주의: TURB/CB 시간 미표시 구간 '+turb.missing+'개 (시간 또는 여백 확인 불가)':'')+'\n원본 파일은 변경되지 않았습니다.',result.match?'ok':'');
+  message('완료: '+name+'\nRoute: '+(result.match?'일치 — (Checked) 추가':'불일치 — 빨간 밑줄 표시')+'\nMSA/SR 하이라이트: '+highlightCount+'개\n북마크: '+allBookmarks.length+'개\n페이지 검증: '+originalRead.numPages+' → '+outputRead.numPages+(normalized?' (QPDF 정상화)':'')+(verification.overlapPages?.length?'\n주의: 기존 내용과 표시가 겹친 페이지 '+verification.overlapPages.join(', '):'')+(briefing.missing?'\n주의: 기상/NOTAM 시간 표시 여백 부족 '+briefing.missing+'개':'')+(turb.missing?'\n주의: TURB/CB 시간 미표시 구간 '+turb.missing+'개 (시간 또는 여백 확인 불가)':'')+'\n원본 파일은 변경되지 않았습니다.',result.match?'ok':'');
  }catch(e){progress.style.display='none';message('처리 중단: '+(e.message||String(e))+'\n검증을 통과하지 못해 다운로드하지 않습니다. 원본 PDF는 변경되지 않았습니다.','error');console.error(e)}finally{for(const task of tasks)try{await task.destroy()}catch(e){console.warn('PDF worker 정리 실패',e)}busy=false;choose.disabled=false}
 }
 })();
