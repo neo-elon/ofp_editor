@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.08</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.09</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -39,6 +39,7 @@ html,body{overscroll-behavior-y:none}
 <ul>
 <li>CFP/ATS Route를 비교해 일치하면 (Checked)를 표시하고, 불일치 구간은 빨간 밑줄로 표시합니다.</li>
 <li>CFP Route, DISC, ETD/ETA, EDTO Entry/Exit, TURB/CB 구간 시간, 승객 인원 합계 등 필요한 표시를 PDF에 추가합니다.</li>
+<li>MSA 10,000ft 이상 및 SR 05 이상을 붉은색으로 표시하고, 기상/NOTAM에 공항 및 FIR 예정 시간을 추가합니다.</li>
 <li>Flight Plan, Weather Briefing, NOTAM과 하위 항목의 책갈피를 만듭니다.</li>
 <li>NOTAM의 파란 밑줄 공항 코드를 누르면 본문으로 이동하고, 본문 제목의 코드를 누르면 헤더로 돌아옵니다.</li>
 <li>원본과 결과를 대조한 뒤 정해진 파일명으로 저장하며, 검증에 실패하면 다운로드를 중단합니다.</li>
@@ -97,10 +98,17 @@ function textRows(items){
  for(const row of rows){row.items.sort((a,b)=>a.transform[4]-b.transform[4]);row.text=row.items.map(t=>t.str).join(' ').replace(/\s+/g,' ').trim()}
  return rows;
 }
+// Cache extracted rows per PDF.js page; weak keys allow release after processing.
+const pageRowsCache=new WeakMap();
+function cachedRows(page){
+ let pending=pageRowsCache.get(page);
+ if(!pending){pending=page.getTextContent().then(content=>textRows(content.items));pageRowsCache.set(page,pending);pending.catch(()=>pageRowsCache.delete(page));}
+ return pending;
+}
 async function readLines(doc,n){
  if(!validPage(n,doc.numPages))abort('PDF 페이지 범위를 벗어났습니다: '+n+' / '+doc.numPages);
  const page=await doc.getPage(n+1);
- return textRows((await page.getTextContent()).items).map(row=>row.text);
+ return (await cachedRows(page)).map(row=>row.text);
 }
 function parseRouteCode(lines){
  const header=lines.findIndex(line=>/\bSELCAL\s+ROUTE\s+PRF\b/i.test(line));
@@ -159,7 +167,7 @@ function wrap(route,font,size,max,checked){
 function textWidth(font,text,size){return window.OFPSafety.textWidth(font,text,size)}
 const PAX_HEADING=/^(?:\d+\.\s*)?PAX\s*\/\s*CARGO\s+RESERVATION\s*$/i;
 async function paxLayout(page,font){
- const rows=textRows((await page.getTextContent()).items),start=rows.findIndex(row=>PAX_HEADING.test(row.text));
+ const rows=(await cachedRows(page)),start=rows.findIndex(row=>PAX_HEADING.test(row.text));
  if(start<0)abort('PAX/CARGO RESERVATION 제목을 찾지 못했습니다.');
  const end=rows.findIndex((row,i)=>i>start&&/^\d+\.\s/.test(row.text)),section=rows.slice(start+1,end<0?rows.length:end),values=new Map();let last;
  for(const row of section)for(const match of row.text.matchAll(/\b(FIRST|BUSINESS|ECONOMY)\s+(\d+)\s*\/\s*(\d+)(?=\s|$)/gi)){
@@ -174,7 +182,7 @@ async function paxLayout(page,font){
  abort('승객 인원 오른쪽에 TTL 합계를 표시할 여백이 부족합니다.');
 }
 async function discLayout(page,text,font){
- const matches=textRows((await page.getTextContent()).items).filter(row=>/\bDISC\s+FUEL\s+DUE\s+TO\b/i.test(row.text));
+ const matches=(await cachedRows(page)).filter(row=>/\bDISC\s+FUEL\s+DUE\s+TO\b/i.test(row.text));
  if(matches.length!==1)abort('DISC FUEL DUE TO 문구가 있는 줄을 확정하지 못했습니다. 임의 위치에 DISC를 표시하지 않습니다.');
  const row=matches[0],x=Math.max(...row.items.map(t=>t.transform[4]+t.width))+10;
  for(let size=10;size>=6;size-=.5)if(x+textWidth(font,text,size)+2<=page.view[2])return {x,y:row.y,size};
@@ -205,7 +213,7 @@ async function turbLayout(read,texts,start,end,times,font,safety){
  let active=false,missing=0;const placements=[];
  for(let i=start;i<end;i++){
   if(!active&&!(texts[i]||[]).some(line=>/\bTURB\s*\/\s*CB\b/i.test(line)))continue;
-  const page=await read.getPage(i+1),rows=textRows((await page.getTextContent()).items),pending=[];
+  const page=await read.getPage(i+1),rows=(await cachedRows(page)),pending=[];
   let finished=false;
   for(const row of rows){
    if(active&&(/^\s*\d+\.\s+[A-Z]/i.test(row.text)||/^\s*-?\s*(?:OFP\s+CHG|ROUTE\s*:|MEL\s*\/\s*CDL)\b/i.test(row.text))){finished=true;break;}
@@ -318,7 +326,7 @@ async function briefingLayout(read,texts,sections,times,font,safety){
   }
   if(!(texts[i]||[]).some(line=>target(line)?.length))continue;
   const page=await read.getPage(i+1);if(page.rotate!==0)continue;
-  const rows=textRows((await page.getTextContent()).items),clear=await safety.whitespace(page,document),reserved=[];
+  const rows=(await cachedRows(page)),clear=await safety.whitespace(page,document),reserved=[];
   for(const row of rows){
    const labels=target(row.text);if(!labels?.length)continue;
    const right=Math.max(...row.items.map(t=>t.transform[4]+t.width));let y=row.y;
@@ -359,7 +367,7 @@ async function addPlanHighlights(read,doc,pageMap,texts,start,end,lib,edits){
   if(!(texts[i]||[]).some(line=>planHighlightFields(line).length))continue;
   const source=await read.getPage(i+1),page=doc.getPage(pageMap[i]);
   if(source.rotate!==0||source.view[0]!==0||source.view[1]!==0||source.view[2]!==page.getWidth()||source.view[3]!==page.getHeight())abort('MSA/SR 하이라이트 페이지 좌표를 확인하지 못했습니다.');
-  for(const row of textRows((await source.getTextContent()).items))for(const [a,b] of planHighlightFields(row.text)){
+  for(const row of (await cachedRows(source)))for(const [a,b] of planHighlightFields(row.text)){
    const [left,bottom,right,top]=rowRect(row,a,b),rect=[left,bottom,right,top];
    if(!rect.every(Number.isFinite)||left<0||bottom<0||right>page.getWidth()||top>page.getHeight())abort('MSA/SR 하이라이트 위치 오류');
    page.drawRectangle({x:left,y:bottom,width:right-left,height:top-bottom,color:lib.rgb(1,.45,.65),opacity:.25,borderWidth:0});
@@ -385,7 +393,7 @@ function edtoEntries(lines){
  return entries;
 }
 async function edtoLayout(page,entries,font,safety){
- const rows=textRows((await page.getTextContent()).items),heading=rows.find(row=>/^EDTO\s+EQUAL\s+TIME\s+POINT\s+DATA\b/i.test(row.text));
+ const rows=(await cachedRows(page)),heading=rows.find(row=>/^EDTO\s+EQUAL\s+TIME\s+POINT\s+DATA\b/i.test(row.text));
  if(!heading)abort('EDTO 제목을 찾지 못했습니다.');
  const existing=rows.flatMap(row=>Array.from(row.text.matchAll(/\b(?:Entry|Exit)\s+point\s+\d+\s*:\s*[A-Z]{4}\b/gi),m=>m[0].replace(/\s+/g,' ').replace(/\s*:\s*/,': ')));
  if(existing.length){if(existing.join('\n')===entries.join('\n'))return [];abort('OFP에 다른 EDTO Entry/Exit 표시가 이미 있습니다.');}
@@ -529,7 +537,7 @@ function rowRect(row,start,end){
 }
 async function notamLinks(read,texts){
  const links=[],groups=notamSections(texts),cache=new Map();
- async function rows(page){if(!cache.has(page)){const source=await read.getPage(page+1);if(source.rotate!==0)abort('NOTAM 링크 대상 페이지의 회전을 지원하지 않습니다.');cache.set(page,textRows((await source.getTextContent()).items))}return cache.get(page)}
+ async function rows(page){if(!cache.has(page)){const source=await read.getPage(page+1);if(source.rotate!==0)abort('NOTAM 링크 대상 페이지의 회전을 지원하지 않습니다.');cache.set(page,(await cachedRows(source)))}return cache.get(page)}
  for(const [packageTitle,children] of groups){
   const header=Object.keys(texts).map(Number).find(page=>texts[page].some(line=>line.trim()===('KOREAN AIR NOTAM PACKAGE '+packageTitle.slice(-1))));
   if(header===undefined)continue;
@@ -741,7 +749,8 @@ async function run(file){
   const ats=parseATS(texts[atsPage],cfp.dest),result=compare(cfp.route,ats,cfp.origin,cfp.dest);
   pct(76);message('Route '+(result.match?'일치':'불일치')+'\nPDF에 표시와 북마크를 추가하는 중입니다...');
   const font=await doc.embedFont(lib.StandardFonts.Helvetica),edits=[];
-  async function editable(index){const source=await read.getPage(index+1);return safety.recordPage(doc.getPage(pageMap[index]),index,edits,source.view)}
+  const editableCache=new Map();
+  async function editable(index){if(!editableCache.has(index))editableCache.set(index,read.getPage(index+1).then(source=>safety.recordPage(doc.getPage(pageMap[index]),index,edits,source.view)));return editableCache.get(index)}
   const atsSource=await read.getPage(atsPage+1),atsAnnotations=await atsSource.getAnnotations();
   const clearRouteArea=await safety.whitespace(atsSource,document);
   drawRoute(await editable(atsPage),cfp.route,result,font,lib,routeLayout(atsAnnotations,cfp.route,result,font,atsSource.view[2],atsSource.view[3],clearRouteArea,true));
