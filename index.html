@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.09</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.10</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -316,6 +316,7 @@ async function briefingLayout(read,texts,sections,times,font,safety){
  let firstFir=null;
  for(let i=notamStart;i<end&&!firstFir;i++)for(const line of texts[i]||[]){const h=notamHeading(line);if(h?.startsWith('FIR : ')){firstFir=h.slice(6);break;}}
  const departureLabel=[...times.airports.values()].flat().find(t=>t.startsWith('ETD '));
+ let previousNotam=null;
  for(let i=0;i<read.numPages;i++){
   const isWeather=weather!==undefined&&i>=weather&&i<notamStart,isNotam=i>=notamStart&&i<end;
   if(!isWeather&&!isNotam)continue;
@@ -324,9 +325,29 @@ async function briefingLayout(read,texts,sections,times,font,safety){
    const h=notamHeading(line);if(!h||h==='SECY')return null;
    const [role,code]=h.split(' : ');return role==='FIR'?(code===firstFir&&departureLabel?[departureLabel]:times.firs.has(code)?[times.firs.get(code)]:null):times.airports.get(code);
   }
-  if(!(texts[i]||[]).some(line=>target(line)?.length))continue;
+  const lines=texts[i]||[];
+  const headings=isNotam?lines.map(line=>({line,heading:notamHeading(line)})).filter(v=>v.heading):[];
+  const boundary=isNotam&&lines.some(line=>/^(?:END\s+OF\s+)?KOREAN\s+AIR\s+NOTAM\s+PACKAGE\b/i.test(line));
+  if(boundary)previousNotam=null;
+  const continuation=isNotam&&!headings.length&&!boundary?previousNotam:null;
+  if(headings.length){
+   const last=headings[headings.length-1];
+   previousNotam=last.heading==='SECY'?null:{heading:last.heading,labels:target(last.line)||[]};
+  }
+  if(!continuation&&!lines.some(line=>target(line)?.length))continue;
   const page=await read.getPage(i+1);if(page.rotate!==0)continue;
   const rows=(await cachedRows(page)),clear=await safety.whitespace(page,document),reserved=[];
+  if(continuation){
+   const label=continuation.heading+'  '+continuation.labels.join(' / ');
+   const text=label.trim(),size=10,width=textWidth(font,text,size),x=page.view[2]-width-18;
+   let placed=false;
+   for(let offset=18;offset<=90;offset+=11){
+    const y=page.view[3]-offset,rect=[x-1,y-size*.25-1,x+width+1,y+size*.78+1];
+    if(rect[0]<page.view[0]||rect[1]<page.view[1]||rect[3]>page.view[3]||!clear(rect))continue;
+    reserved.push(rect);placements.push({page:i,text,x,y,size});placed=true;break;
+   }
+   if(!placed)missing++;
+  }
   for(const row of rows){
    const labels=target(row.text);if(!labels?.length)continue;
    const right=Math.max(...row.items.map(t=>t.transform[4]+t.width));let y=row.y;
