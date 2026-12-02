@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.20</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.21</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -364,8 +364,8 @@ async function briefingLayout(read,texts,sections,times,font,safety){
     return m?[code+' '+m[1],m[2].replace(/^(\d{4})-(\d{4})Z/,'$1Z-$2Z')]:[code+' '+label];
    }):[code];
    const size=10,leading=13;
-   const splitLines=primaryLines.flatMap(t=>{const m=t.match(/^(\d{4}Z(?: \+\d+d)?)-(\d{4}Z(?: \+\d+d)?)$/);return m?['ENTRY '+m[1],'EXIT '+m[2]]:[t];});
-   const variants=[primaryLines,splitLines,splitLines.map(t=>t.replace(/^(ENTRY|EXIT) /,''))];
+   const splitLines=primaryLines.flatMap(t=>{const m=t.match(/^(\d{4}Z(?: \+\d+d)?)-(\d{4}Z(?: \+\d+d)?)$/);return m?[m[1],'-'+m[2]]:[t];});
+   const variants=[primaryLines,[primaryLines.join(' ')],splitLines];
    for(const lines of variants){
    for(const offset of [0,...Array.from({length:15},(_,j)=>-13*(j+1)),...Array.from({length:15},(_,j)=>13*(j+1))]){
     const entries=lines.map((text,j)=>{const width=textWidth(font,text,size),x=page.view[2]-width-18,y=anchor+offset-j*leading;return {text,x,y,size,rect:[x-1,y-size*.25-1,x+width+1,y+size*.78+1]};});
@@ -374,7 +374,7 @@ async function briefingLayout(read,texts,sections,times,font,safety){
    }
    }
    // Last resort: use separate clear lines, preserving reading order and original text.
-   const compact=splitLines.map(t=>t.replace(/^(ENTRY|EXIT) /,''));
+   const compact=splitLines;
    const staged=[];let top=Math.min(anchor+26,page.view[3]-15);
    for(const text of compact){
     const width=textWidth(font,text,size),x=page.view[2]-width-18;
