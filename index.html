@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.06</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.07</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -287,7 +287,7 @@ function briefingTimes(texts,start,end,cfp,atsLines=[]){
  for(const code of ambiguous)firs.delete(code);
  // Use explicitly marked navigation-log FIR boundaries first; Item 18 EET
  // is a fallback only for FIRs without a confirmed boundary time.
- const eet=atsLines.join(' ').match(/\bEET\/((?:\s*[A-Z0-9]{2,15}\d{4})+)/i);
+ const eet=atsLines.join(' ').match(/\bEET\/\s*(.*?)(?=\s+[A-Z]{2,8}\/|$)/i);
  if(eet){
   const fallback=new Map(),conflicts=new Set();
   for(const m of eet[1].matchAll(/(?:^|\s)([A-Z]{4})(\d{2})([0-5]\d)(?=\s|$)/g)){
@@ -304,7 +304,7 @@ function briefingTimes(texts,start,end,cfp,atsLines=[]){
 async function briefingLayout(read,texts,sections,times,font,safety){
  const placements=[];let missing=0;
  const weather=sections['Weather Briefing'],notamStart=sections['Notam 1']??sections['Notam 2']??sections['Notam 3']??read.numPages;
- const end=sections.FlightInfo??read.numPages;
+ const end=sections.FlightInfo>notamStart?sections.FlightInfo:read.numPages;
  for(let i=0;i<read.numPages;i++){
   const isWeather=weather!==undefined&&i>=weather&&i<notamStart,isNotam=i>=notamStart&&i<end;
   if(!isWeather&&!isNotam)continue;
@@ -322,7 +322,7 @@ async function briefingLayout(read,texts,sections,times,font,safety){
    for(const text of labels){
     const size=10,width=textWidth(font,text,size),x=page.view[2]-width-18;
     let placed=false;
-    for(const offset of [0,-11,11,-22,22]){
+    for(const offset of [0,11,-11,22,-22,33,-33]){
      const yy=y+offset,rect=[x-1,yy-size*.25-1,x+width+1,yy+size*.78+1];
      if((offset===0&&x<right+5)||rect[0]<page.view[0]||rect[1]<page.view[1]||rect[2]>page.view[2]||rect[3]>page.view[3]||!clear(rect)||reserved.some(r=>rect[0]<r[2]&&rect[2]>r[0]&&rect[1]<r[3]&&rect[3]>r[1]))continue;
      reserved.push(rect);placements.push({page:i,text,x,y:yy,size});placed=true;break;
