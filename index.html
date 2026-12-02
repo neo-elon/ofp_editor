@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.23</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.24</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -389,7 +389,7 @@ async function briefingLayout(read,texts,sections,times,font,safety){
    if(staged.length===compact.length){for(const {rect,...entry} of staged){reserved.push(rect);placements.push({page:i,...entry});}return;}
    missing++;
   }
-  if(continuation)notamBlock(continuation.heading.split(' : ').pop(),continuation.labels,page.view[3]-(page.view[3]-page.view[1])*.2);
+  if(continuation&&!lines.some(line=>notamHeading(line)))notamBlock(continuation.heading.split(' : ').pop(),continuation.labels,page.view[3]-(page.view[3]-page.view[1])*.2);
   for(const row of rows){
    const labels=target(row.text);if(!labels?.length)continue;
    const right=Math.max(...row.items.map(t=>t.transform[4]+t.width));let y=row.y;
