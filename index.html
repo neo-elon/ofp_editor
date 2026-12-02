@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.13</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.14</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -337,22 +337,26 @@ async function briefingLayout(read,texts,sections,times,font,safety){
   if(!continuation&&!lines.some(line=>target(line)?.length))continue;
   const page=await read.getPage(i+1);if(page.rotate!==0)continue;
   const rows=(await cachedRows(page)),clear=await safety.whitespace(page,document),reserved=[];
-  if(continuation){
-   const label=continuation.heading.split(' : ').pop()+' '+continuation.labels.join(' / ');
-   const text=label.trim(),size=10,width=textWidth(font,text,size),x=page.view[2]-width-18;
-   let placed=false;
-   const anchor=page.view[3]-(page.view[3]-page.view[1])*.2;
-   for(const offset of [0,-11,-22,-33,-44,-55,-66,11,22,33,44,55,66]){
-    const y=anchor+offset,rect=[x-1,y-size*.25-1,x+width+1,y+size*.78+1];
-    if(rect[0]<page.view[0]||rect[1]<page.view[1]||rect[3]>page.view[3]||!clear(rect))continue;
-    reserved.push(rect);placements.push({page:i,text,x,y,size});placed=true;break;
+  function notamBlock(code,labels,anchor,right=0){
+   const ordered=[...labels].sort((a,b)=>Number(/^EDTO\b/.test(a))-Number(/^EDTO\b/.test(b)));
+   const lines=ordered.length?ordered.flatMap(label=>{
+    const m=label.match(/^(.*?)\s+(\d{4}(?:-\d{4})?Z(?:\s+\+\d+d)?)$/);
+    return m?[code+' '+m[1],m[2].replace(/^(\d{4})-(\d{4})Z/,'$1Z-$2Z')]:[code+' '+label];
+   }):[code];
+   const size=10,leading=13;
+   for(const offset of [0,-13,-26,-39,-52,-65,-78,13,26,39,52,65,78]){
+    const entries=lines.map((text,j)=>{const width=textWidth(font,text,size),x=page.view[2]-width-18,y=anchor+offset-j*leading;return {text,x,y,size,rect:[x-1,y-size*.25-1,x+width+1,y+size*.78+1]};});
+    if(entries.some(({x,y,rect})=>(Math.abs(y-anchor)<1&&x<right+5)||rect[0]<page.view[0]||rect[1]<page.view[1]||rect[3]>page.view[3]||!clear(rect)||reserved.some(r=>rect[0]<r[2]&&rect[2]>r[0]&&rect[1]<r[3]&&rect[3]>r[1])))continue;
+    for(const {rect,...entry} of entries){reserved.push(rect);placements.push({page:i,...entry});}return;
    }
-   if(!placed)missing++;
+   missing++;
   }
+  if(continuation)notamBlock(continuation.heading.split(' : ').pop(),continuation.labels,page.view[3]-(page.view[3]-page.view[1])*.2);
   for(const row of rows){
    const labels=target(row.text);if(!labels?.length)continue;
    const right=Math.max(...row.items.map(t=>t.transform[4]+t.width));let y=row.y;
    const code=isWeather?row.text.match(/^TAF\s+(?:(?:AMD|COR)\s+)?([A-Z]{4})\b/i)?.[1]:notamHeading(row.text)?.split(' : ')[1];
+   if(isNotam){notamBlock(code,labels,y,right);continue;}
    const orderedLabels=[...labels].sort((a,b)=>Number(/^EDTO\b/.test(a))-Number(/^EDTO\b/.test(b)));
    let previousY=null;
    for(const label of orderedLabels){
