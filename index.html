@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.30</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.31</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -769,6 +769,20 @@ function atsCodeGuide(lines){
  if(pbn)groups.push(['ITEM 18 - PBN',...decode(pbn[1],nav)]);
  const extra=[];for(const m of all.matchAll(/\b(NAV|COM|DAT|SUR)\/(.*?)(?=\s+[A-Z]{2,8}\/|\)|$)/g))extra.push(m[1]+'/'+m[2].trim());
  if(extra.length)groups.push(['ITEM 18 - OTHER',...extra]);
+ const supplementary=[];
+ const start=all.match(/(?:^|\s|\))[- ]*E\/(\d{4})(?=\s|$|\))/);
+ if(start){
+  const tail=all.slice(start.index);
+  const fields=new Map(Array.from(tail.matchAll(/(?:^|[\s(-])([EPRSJDA])\/(.*?)(?=\s+-?[A-Z]\/|\)|$)/g),m=>[m[1],m[2].trim()]));
+  const e=start[1];supplementary.push('E/'+e+': Endurance '+e.slice(0,2)+'h '+e.slice(2)+'m');
+  if(fields.has('P')){const v=fields.get('P');supplementary.push('P/'+v+': '+(v==='TBN'?'Persons on board to be notified':'Persons on board'));}
+  for(const [key,title,map] of [['R','Radio',{U:'UHF',V:'VHF',E:'ELT'}],['S','Survival',{P:'Polar',D:'Desert',M:'Maritime',J:'Jungle'}],['J','Life jackets',{L:'Lights',F:'Fluorescent',U:'UHF',V:'VHF'}]]){
+   if(!fields.has(key))continue;const v=fields.get(key);supplementary.push(key+'/'+v+': '+title+(v?' - '+Array.from(v.replace(/\s/g,''),c=>map[c]||c).join(', '):' - Not specified'));
+  }
+  if(fields.has('D')){const v=fields.get('D'),m=v.match(/^(\d+)\s+(\d+)(?:\s+(C))?(?:\s+(.*))?$/);supplementary.push('D/'+v+': '+(m?Number(m[1])+' dinghies, '+Number(m[2])+' persons'+(m[3]?', covered':'')+(m[4]?', '+m[4]:''):'Dinghy details'));}
+  if(fields.has('A'))supplementary.push('A/'+fields.get('A')+': Aircraft color/markings');
+ }
+ if(supplementary.length)groups.push(['ITEM 19 - SUPPLEMENTARY',...supplementary]);
  return groups;
 }
 async function atsGuideLayout(page,lines,font,safety){
