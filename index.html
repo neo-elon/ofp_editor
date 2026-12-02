@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.11</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.12</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -352,14 +352,17 @@ async function briefingLayout(read,texts,sections,times,font,safety){
    const labels=target(row.text);if(!labels?.length)continue;
    const right=Math.max(...row.items.map(t=>t.transform[4]+t.width));let y=row.y;
    const code=isWeather?row.text.match(/^TAF\s+(?:(?:AMD|COR)\s+)?([A-Z]{4})\b/i)?.[1]:notamHeading(row.text)?.split(' : ')[1];
-   for(const label of labels){
+   const orderedLabels=[...labels].sort((a,b)=>Number(/^EDTO\b/.test(a))-Number(/^EDTO\b/.test(b)));
+   let previousY=null;
+   for(const label of orderedLabels){
     const text=code?code+' '+label:label;
     const size=10,width=textWidth(font,text,size),x=page.view[2]-width-18;
     let placed=false;
-    for(const offset of [0,11,-11,22,-22,33,-33]){
-     const yy=y+offset,rect=[x-1,yy-size*.25-1,x+width+1,yy+size*.78+1];
+    const candidates=previousY===null?[0,-11,-22,-33,11,22,33].map(offset=>y+offset):[-11,-22,-33,-44,11,22,33,44].map(offset=>previousY+offset);
+    for(const yy of candidates){
+     const offset=yy-y,rect=[x-1,yy-size*.25-1,x+width+1,yy+size*.78+1];
      if((offset===0&&x<right+5)||rect[0]<page.view[0]||rect[1]<page.view[1]||rect[2]>page.view[2]||rect[3]>page.view[3]||!clear(rect)||reserved.some(r=>rect[0]<r[2]&&rect[2]>r[0]&&rect[1]<r[3]&&rect[3]>r[1]))continue;
-     reserved.push(rect);placements.push({page:i,text,x,y:yy,size});placed=true;break;
+     reserved.push(rect);placements.push({page:i,text,x,y:yy,size});previousY=yy;placed=true;break;
     }
     if(!placed)missing++;
    }
