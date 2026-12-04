@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.02.48</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.04.49</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -189,23 +189,47 @@ async function discLayout(page,text,font){
  abort('DISC FUEL DUE TO 줄 오른쪽에 DISC 값을 표시할 여백이 부족합니다.');
 }
 function turbWaypointTimes(texts,start,end,dest){
- const times=new Map();let arrived=false;
+ const times=new Map(),points=[];let arrived=false;
  for(let i=start;i<end&&!arrived;i++)for(const line of texts[i]||[]){
-  const m=line.match(/^([A-Z0-9]{2,15})\s+[EW]\s*\d{3}\s+\d{2}\.\d+\s+\d{3}\s+\/.*?\s+(\d{2})\.([0-5]\d)\s+\d+\/(?:\s|$)/i);
+  const m=line.match(/^([A-Z0-9]{2,15})\s+([EW])\s*(\d{3})\s+(\d{2}\.\d+)\s+\d{3}\s+\/.*?\s+(\d{2})\.([0-5]\d)\s+\d+\/(?:\s|$)/i);
   if(!m)continue;
-  const name=m[1].toUpperCase(),time=m[2]+':'+m[3];
+  const name=m[1].toUpperCase(),time=m[5]+':'+m[6],minute=Number(m[5])*60+Number(m[6]);
   if(!times.has(name))times.set(name,time);else if(times.get(name)!==time)times.set(name,null);
+  const deg=Number(m[3]),min=Number(m[4]);
+  points.push({lon:deg<=180&&min<60&&(deg<180||min===0)?(m[2].toUpperCase()==='W'?-1:1)*(deg+min/60):null,minute});
   if(name===dest){arrived=true;break;}
  }
- return arrived?times:new Map();
+ if(!arrived)return new Map();
+ times.points=points;
+ return times;
+}
+function turbBoundaryMinutes(token,times){
+ const m=token.match(/^([EW])(\d{3})$/);
+ if(!m){const t=times.get(token);return t?[Number(t.split(':')[0])*60+Number(t.split(':')[1])]:[];}
+ const deg=Number(m[2]);if(deg>180)return [];
+ const target=(m[1]==='W'?-1:1)*deg,points=times.points||[],hits=new Set();
+ const wrap=x=>((x+180)%360+360)%360-180;
+ for(let i=0;i<points.length;i++){
+  const p=points[i];if(p.lon===null)continue;
+  if(Math.abs(wrap(target-p.lon))<1e-8)hits.add(p.minute);
+  if(!i)continue;
+  const q=points[i-1];if(q.lon===null||p.minute<q.minute)continue;
+  const delta=wrap(p.lon-q.lon),offset=wrap(target-q.lon);
+  if(Math.abs(delta)>=180||!delta)continue;
+  const f=offset/delta;
+  if(f>0&&f<1)hits.add(Math.round(q.minute+f*(p.minute-q.minute)));
+ }
+ return [...hits].sort((a,b)=>a-b);
 }
 function turbRangeLabels(line,times){
  const labels=[];let missing=0;
- for(const m of line.matchAll(/\bFROM\s+([A-Z0-9]{2,15})(?:\s*\(\d{1,3}[:.]\d{2}\))?\s+TO\s+([A-Z0-9]{2,15})(?:\s*\(\d{1,3}[:.]\d{2}\))?(?=\s|$|[,.;])/gi)){
+ const fmt=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+ for(const m of line.matchAll(/\bFROM\s+([A-Z0-9]{2,15})(?:\s*\(\d{1,3}[:.]\d{2}\))?\s+TO\s+(?:TO\s+)?([A-Z0-9]{2,15})(?:\s*\(\d{1,3}[:.]\d{2}\))?(?=\s|$|[,.;])/gi)){
   if(Array.from(m[0].matchAll(/\(\d{1,3}[:.]\d{2}\)/g)).length===2)continue;
-  const a=m[1].toUpperCase(),b=m[2].toUpperCase(),from=times.get(a),to=times.get(b);
-  if(!from||!to||from>to){missing++;continue;}
-  labels.push(a+'('+from+') ~ '+b+'('+to+')');
+  const a=m[1].toUpperCase(),b=m[2].toUpperCase(),pairs=[];
+  for(const from of turbBoundaryMinutes(a,times))for(const to of turbBoundaryMinutes(b,times))if(from<=to)pairs.push([from,to]);
+  if(pairs.length!==1){missing++;continue;}
+  labels.push(a+'('+fmt(pairs[0][0])+') ~ '+b+'('+fmt(pairs[0][1])+')');
  }
  return {labels,missing};
 }
