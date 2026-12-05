@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.04.49</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.05.50</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -134,24 +134,43 @@ function parseATS(lines,dest){
  const a=t.slice(i+1),j=a.search(new RegExp('\\n-'+dest+'\\d{4}\\b'));if(j<0)abort('ATS 목적지를 찾지 못했습니다.');
  return a.slice(0,j).replace(/^-N\d{4}[A-Z]\d{3}\s*/,'').replace(/\s+/g,' ').trim();
 }
-function norm(t){t=t.split('/')[0].replace(/[^A-Z0-9]/g,'').toUpperCase();
- let m=t.match(/^N(\d{2})W(\d{3})$/);if(m)return m[1]+'N'+m[2]+'W';
- m=t.match(/^N(\d{2})E(\d{3})$/);if(m)return m[1]+'N'+m[2]+'E';return t;
+function norm(t){t=t.split('/')[0].toUpperCase().replace(/[^A-Z0-9]/g,'');
+ let m=t.match(/^([NS])(\d{2})([EW])(\d{3})$/);if(m)return m[2]+m[1]+m[4]+m[3];
+ m=t.match(/^(\d{2})00([NS])(\d{3})00([EW])$/);if(m)return m[1]+m[2]+m[3]+m[4];
+ // ARINC half-degree north/west shorthand, longitude >= 100.
+ m=t.match(/^(\d)N(\d)(\d{2})$/);if(m&&Number(m[1]+m[2])<90&&Number(m[3])<=80)return m[1]+m[2]+'30N1'+m[3]+'00W';
+ return t;
 }
 function routeTokens(t,origin,dest){return t.replace(/\.\./g,' ').split(/\s+/).map(norm).filter(x=>x&&x!=='DCT'&&x!==origin&&x!==dest&&!/^[NK]\d{4}[FS]\d{3,4}$/.test(x))}
 function isAirway(t){return /^[A-Z]{1,2}\d{1,4}$/.test(t)}
 function compare(cfp,ats,origin,dest){
- const a=routeTokens(cfp,origin,dest),b=routeTokens(ats,origin,dest),bad=[];let j=0,previous='';
- for(const token of a){
-  if(b[j]===token){previous=token;j++;continue}
-  if(isAirway(previous)){
-   while(j+1<b.length&&b[j+1]===previous&&b[j]!==token)j+=2;
-   if(b[j]===token){previous=token;j++;continue}
+ const a=routeTokens(cfp,origin,dest),b=routeTokens(ats,origin,dest),n=a.length,m=b.length;
+ const dp=Array.from({length:n+1},()=>Array(m+1).fill(0)),op=Array.from({length:n+1},()=>Array(m+1));
+ for(let i=n;i>=0;i--)for(let j=m;j>=0;j--){
+  if(i===n&&j===m)continue;
+  let best=Infinity,action='';
+  const offer=(cost,k)=>{if(cost<best){best=cost;action=k}};
+  if(i<n&&j<m&&a[i]===b[j])offer(dp[i+1][j+1],'match');
+  if(i>0&&j>0&&a[i-1]===b[j-1]&&isAirway(a[i-1])){
+   if(j+2<m&&i<n&&b[j+1]===a[i-1]&&!isAirway(b[j]))offer(dp[i][j+2],'skipB');
+   if(i+2<n&&j<m&&a[i+1]===b[j-1]&&!isAirway(a[i]))offer(dp[i+2][j],'skipA');
   }
-  bad.push(token);previous=token;
+  if(i<n&&j<m)offer(2+dp[i+1][j+1],'replace');
+  if(i<n)offer(1+dp[i+1][j],'delete');
+  if(j<m)offer(1+dp[i][j+1],'insert');
+  dp[i][j]=best;op[i][j]=action;
  }
- if(j<b.length)for(const token of b.slice(j))if(!bad.includes(token))bad.push(token);
- return {match:bad.length===0,bad};
+ const bad=[];let i=0,j=0;
+ while(i<n||j<m){switch(op[i][j]){
+  case 'match':i++;j++;break;
+  case 'skipA':i+=2;break;
+  case 'skipB':j+=2;break;
+  case 'replace':bad.push(i);i++;j++;break;
+  case 'delete':bad.push(i++);break;
+  case 'insert':bad.push(Math.min(i,n-1));j++;break;
+  default:throw Error('Route alignment failed');
+ }}
+ return {match:dp[0][0]===0,badIndices:bad,origin,dest};
 }
 function wrap(route,font,size,max,checked){
  const lines=[],parts=[];for(const word of route.split(/\s+/)){
@@ -536,14 +555,14 @@ function routeLayout(annotations,route,result,font,width,height,isClear=()=>true
 function drawRoute(page,route,result,font,lib,layout={size:10,top:17,leading:11.5}){
  const h=page.getHeight(),{size,top,leading}=layout,lines=wrap(route,font,size,page.getWidth()-50,result.match);
  if(lines.length>4)abort('CFP Route가 상단 4줄에 들어가지 않아 처리를 중단했습니다.');
- const needles=result.match?[]:[...new Set(result.bad.map(token=>/^(\d{2})N(\d{3})W$/.test(token)?'N'+token.slice(0,2)+'W'+token.slice(3,6):token))].filter(Boolean);
+ const bad=new Set(result.badIndices||[]);let tokenIndex=0;
  for(let i=0;i<lines.length;i++){
   const s=lines[i],y=h-top-leading*i;page.drawText(s,{x:25,y,size,font,color:lib.rgb(...BLUE)});
-  for(const needle of needles){
-   let pos=s.indexOf(needle);
-   while(pos>=0){const left=textWidth(font,s.slice(0,pos),size),w=textWidth(font,needle,size);
+  for(const part of s.matchAll(/[^\s.]+/g)){
+   const token=norm(part[0]);
+   if(!token||token==='DCT'||token===result.origin||token===result.dest||/^[NK]\d{4}[FS]\d{3,4}$/.test(token))continue;
+   if(bad.has(tokenIndex++)){const left=textWidth(font,s.slice(0,part.index),size),w=textWidth(font,part[0],size);
     page.drawLine({start:{x:25+left,y:y-1.5},end:{x:25+left+w,y:y-1.5},thickness:1.2,color:lib.rgb(...RED)});
-    pos=s.indexOf(needle,pos+needle.length);
    }
   }
  }
