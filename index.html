@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.05.50</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.06.51</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -262,7 +262,8 @@ async function turbLayout(read,texts,start,end,times,font,safety){
    if(active&&(/^\s*\d+\.\s+[A-Z]/i.test(row.text)||/^\s*-?\s*(?:OFP\s+CHG|ROUTE\s*:|MEL\s*\/\s*CDL)\b/i.test(row.text))){finished=true;break;}
    if(/^\s*-?\s*TURB\s*\/\s*CB\b/i.test(row.text))active=true;
    if(!active)continue;
-   const result=turbRangeLabels(row.text,times);missing+=result.missing;
+   const rangeText=row.text.replace(/\bHIGH\s+SR\s+(?!FROM\b)([A-Z0-9]{2,15})\s+TO\s+/gi,'HIGH SR FROM $1 TO ');
+   const result=turbRangeLabels(rangeText,times);missing+=result.missing;
    const right=Math.max(...row.items.map(item=>item.transform[4]+item.width));
    const left=Math.min(...row.items.map(item=>item.transform[4]));
    for(const text of result.labels)pending.push({text,row,right,left});
