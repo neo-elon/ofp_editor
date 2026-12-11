@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.06.51</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.11.52</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -207,7 +207,7 @@ async function discLayout(page,text,font){
  for(let size=10;size>=6;size-=.5)if(x+textWidth(font,text,size)+2<=page.view[2])return {x,y:row.y,size};
  abort('DISC FUEL DUE TO 줄 오른쪽에 DISC 값을 표시할 여백이 부족합니다.');
 }
-function turbWaypointTimes(texts,start,end,dest){
+function turbWaypointTimes(texts,start,end,dest,origin){
  const times=new Map(),points=[];let arrived=false;
  for(let i=start;i<end&&!arrived;i++)for(const line of texts[i]||[]){
   const m=line.match(/^([A-Z0-9]{2,15})\s+([EW])\s*(\d{3})\s+(\d{2}\.\d+)\s+\d{3}\s+\/.*?\s+(\d{2})\.([0-5]\d)\s+\d+\/(?:\s|$)/i);
@@ -219,6 +219,7 @@ function turbWaypointTimes(texts,start,end,dest){
   if(name===dest){arrived=true;break;}
  }
  if(!arrived)return new Map();
+ if(/^[A-Z]{4}$/.test(origin||'')&&origin!==dest)times.set(origin,'00:00');
  times.points=points;
  return times;
 }
@@ -975,7 +976,7 @@ async function run(file){
    const source=await read.getPage(index+1),positions=await edtoLayout(source,headerEntries,font,safety);
    if(positions.length){const p=await editable(index);for(const {text,...position} of positions)p.drawText(text,{...position,font,color:lib.rgb(...BLUE)});}
   }
-  const turbTimes=turbWaypointTimes(texts,cfpPage,flightEnd,cfp.dest);
+  const turbTimes=turbWaypointTimes(texts,cfpPage,flightEnd,cfp.dest,cfp.origin);
   const turbEnd=sections['Weather Briefing']>sections.Header?sections['Weather Briefing']:Math.min(read.numPages,sections.Header+8);
   const turb=await turbLayout(read,texts,sections.Header,turbEnd,turbTimes,font,safety);
   for(const {page,text,...position} of turb.placements)(await editable(page)).drawText(text,{...position,font,color:lib.rgb(...BLUE)});
