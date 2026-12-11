@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.11.53</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.11.54</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -898,7 +898,7 @@ async function run(file){
  busy=true;const tasks=[];choose.disabled=true;pct(4);message('PDF를 읽는 중입니다...');
  try{
   if(!window.pdfjsLib||!window.PDFLib||!window.OFPSafety)abort('PDF 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
-  if(['normalize','verify','recordPage','textWidth','whitespace'].some(name=>typeof window.OFPSafety[name]!=='function'))abort('PDF 처리 모듈 버전이 일치하지 않습니다. 페이지를 새로고침한 뒤 PDF를 다시 선택하세요.');
+  if(['diagnose','normalize','verify','recordPage','textWidth','whitespace'].some(name=>typeof window.OFPSafety[name]!=='function'))abort('PDF 처리 모듈 버전이 일치하지 않습니다. 페이지를 새로고침한 뒤 PDF를 다시 선택하세요.');
   const pdfjs=window.pdfjsLib,lib=window.PDFLib,safety=window.OFPSafety;pdfjs.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
   const bytes=await file.arrayBuffer();
   // The PDF stays in memory. External CMaps/fonts are library assets, never uploaded PDF data.
@@ -906,6 +906,7 @@ async function run(file){
   const originalRead=await loadingTask.promise;let read=originalRead,doc,pageMap,normalized=false;
   try{
    doc=await lib.PDFDocument.load(bytes,{updateMetadata:false,throwOnInvalidObject:true});
+   await safety.diagnose(read,doc,new Uint8Array(bytes),lib);
    pageMap=await mapPages(read,doc);
   }catch(error){
    message('페이지 구조 차이를 확인했습니다. 기기 안에서 QPDF WASM으로 정상화하고 원본의 모든 페이지와 대조합니다...');
