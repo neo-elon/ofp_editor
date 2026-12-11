@@ -29,12 +29,11 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.11.52</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.11.53</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
 <div class="progress" id="progress"><div id="bar"></div></div><div id="status" aria-live="polite">CFP/ATS Route 비교 · 표시 추가 · 북마크 생성 · 자동 파일명 저장</div>
-<details><summary>PDF 페이지 구조 진단</summary><pre id="diagnostics" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px">PDF 선택 후 표시됩니다. 진단 정보도 서버에 전송하지 않습니다.</pre></details>
 <section class="features" aria-labelledby="features-title"><h2 id="features-title">주요 기능</h2>
 <ul>
 <li>CFP/ATS Route를 비교해 일치하면 (Checked)를 표시하고, 불일치 구간은 빨간 밑줄로 표시합니다.</li>
@@ -896,10 +895,10 @@ function openPDF(pdfjs,bytes){return pdfjs.getDocument({data:new Uint8Array(byte
 async function run(file){
  if(busy)return;
  if(!/\.pdf$/i.test(file.name)&&file.type!=='application/pdf'){message('PDF 파일을 선택하세요.','error');return}
- busy=true;const tasks=[];choose.disabled=true;pct(4);message('PDF를 읽는 중입니다...');document.getElementById('diagnostics').textContent='분석 중...';
+ busy=true;const tasks=[];choose.disabled=true;pct(4);message('PDF를 읽는 중입니다...');
  try{
   if(!window.pdfjsLib||!window.PDFLib||!window.OFPSafety)abort('PDF 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
-  if(['diagnose','normalize','verify','recordPage','textWidth','whitespace'].some(name=>typeof window.OFPSafety[name]!=='function'))abort('PDF 처리 모듈 버전이 일치하지 않습니다. 페이지를 새로고침한 뒤 PDF를 다시 선택하세요.');
+  if(['normalize','verify','recordPage','textWidth','whitespace'].some(name=>typeof window.OFPSafety[name]!=='function'))abort('PDF 처리 모듈 버전이 일치하지 않습니다. 페이지를 새로고침한 뒤 PDF를 다시 선택하세요.');
   const pdfjs=window.pdfjsLib,lib=window.PDFLib,safety=window.OFPSafety;pdfjs.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
   const bytes=await file.arrayBuffer();
   // The PDF stays in memory. External CMaps/fonts are library assets, never uploaded PDF data.
@@ -907,10 +906,8 @@ async function run(file){
   const originalRead=await loadingTask.promise;let read=originalRead,doc,pageMap,normalized=false;
   try{
    doc=await lib.PDFDocument.load(bytes,{updateMetadata:false,throwOnInvalidObject:true});
-   document.getElementById('diagnostics').textContent=JSON.stringify(await safety.diagnose(read,doc,new Uint8Array(bytes),lib),null,2);
    pageMap=await mapPages(read,doc);
   }catch(error){
-   if(!doc)document.getElementById('diagnostics').textContent=JSON.stringify({pdfjsPages:read.numPages,pdfLibError:error.message},null,2);
    message('페이지 구조 차이를 확인했습니다. 기기 안에서 QPDF WASM으로 정상화하고 원본의 모든 페이지와 대조합니다...');
    const repaired=await safety.normalize(new Uint8Array(bytes)),task=openPDF(pdfjs,repaired);tasks.push(task);read=await task.promise;
    await safety.verify(originalRead,read,{document,progress:(n,total)=>{pct(5+Math.round(10*n/total));message('정상화 결과 검증: '+n+' / '+total+'페이지')}});
