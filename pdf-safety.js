@@ -121,8 +121,8 @@ async function verify(before,after,{document,edits=[],progress=()=>{},allowTextO
     else fail('검증 실패: '+(index+1)+'페이지 표시 위치에 기존 내용이 있습니다 (픽셀 '+pixel%x.width+', '+Math.floor(pixel/x.width)+'). 겹쳐 쓰지 않고 다운로드를 중단합니다.');
    }
    if(oldPixels[pixel]===newPixels[pixel])continue;
-   if(!masked&&x.data[offset+3]===y.data[offset+3]&&[0,1,2].every(c=>Math.abs(x.data[offset+c]-y.data[offset+c])<=1))continue;
-   if(!masked)fail('검증 실패: '+(index+1)+'페이지의 허용된 표시 영역 밖 내용이 변경되었습니다 (픽셀 '+pixel%x.width+', '+Math.floor(pixel/x.width)+', RGB '+[r,g,b].join('/')+' → '+Array.from(y.data.subarray(offset,offset+3)).join('/')+', 표시 '+marks.length+'개). 다운로드하지 않습니다.');
+   if(!masked&&[0,1,2,3].every(c=>Math.abs(x.data[offset+c]-y.data[offset+c])<=1))continue;
+   if(!masked)fail('검증 실패: '+(index+1)+'페이지의 허용된 표시 영역 밖 내용이 변경되었습니다 (픽셀 '+pixel%x.width+', '+Math.floor(pixel/x.width)+', RGB '+[r,g,b].join('/')+' → '+Array.from(y.data.subarray(offset,offset+3)).join('/')+', A '+x.data[offset+3]+' → '+y.data[offset+3]+', 표시 '+marks.length+'개). 다운로드하지 않습니다.');
    if(highlight){
     const original=[r,g,b],target=[255,255,0];let channel=0;
     for(let c=1;c<3;c++)if(Math.abs(target[c]-original[c])>Math.abs(target[channel]-original[channel]))channel=c;
