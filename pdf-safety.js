@@ -48,8 +48,8 @@ async function raster(page,document){
  const viewport=page.getViewport({scale:1});
  if(!Number.isFinite(viewport.width)||!Number.isFinite(viewport.height)||viewport.width*viewport.height>3000000)fail('검증 가능한 페이지 크기를 초과했습니다. 다운로드하지 않습니다.');
  const canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
- const ctx=canvas.getContext('2d',{willReadFrequently:true});if(!ctx)fail('페이지 렌더링 검증을 실행할 수 없습니다.');
- await page.render({canvasContext:ctx,viewport,annotationMode:1}).promise;
+ const ctx=canvas.getContext('2d',{willReadFrequently:true,alpha:false});if(!ctx)fail('페이지 렌더링 검증을 실행할 수 없습니다.');
+ await page.render({canvasContext:ctx,viewport,annotationMode:1,background:'rgb(255,255,255)'}).promise;
  const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
  canvas.width=0;canvas.height=0;return {pixels,viewport};
 }
