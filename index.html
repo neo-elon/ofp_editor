@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.14.55</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.14.56</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -479,15 +479,19 @@ function planHighlightFields(line){
 }
 async function addPlanHighlights(read,doc,pageMap,texts,start,end,lib,edits){
  let count=0;
+ // Subtract previously painted rectangles so yellow opacity never accumulates.
+ function subtract(a,b){const [l,d,r,t]=a,[x,y,z,w]=b;const L=Math.max(l,x),D=Math.max(d,y),R=Math.min(r,z),T=Math.min(t,w);if(L>=R||D>=T)return [a];return [[l,d,L,t],[R,d,r,t],[L,d,R,D],[L,T,R,t]].filter(q=>q[0]<q[2]&&q[1]<q[3]);}
  for(let i=start;i<end;i++){
   if(!(texts[i]||[]).some(line=>planHighlightFields(line).length))continue;
   const source=await read.getPage(i+1),page=doc.getPage(pageMap[i]);
   if(source.rotate!==0||source.view[0]!==0||source.view[1]!==0||source.view[2]!==page.getWidth()||source.view[3]!==page.getHeight())abort('MSA/SR 하이라이트 페이지 좌표를 확인하지 못했습니다.');
+  const painted=[];
   for(const row of (await cachedRows(source)))for(const [a,b] of planHighlightFields(row.text)){
    const [left,bottom,right,top]=rowRect(row,a,b),rect=[left,bottom,right,top];
    if(!rect.every(Number.isFinite)||left<0||bottom<0||right>page.getWidth()||top>page.getHeight())abort('MSA/SR 하이라이트 위치 오류');
-   page.drawRectangle({x:left,y:bottom,width:right-left,height:top-bottom,color:lib.rgb(1,1,0),opacity:.55,borderWidth:0});
-   edits.push({page:i,kind:'planHighlight',rect:[left-1,bottom-1,right+1,top+1]});count++;
+   let pieces=[rect];for(const previous of painted)pieces=pieces.flatMap(piece=>subtract(piece,previous));
+   for(const [l,d,r,t] of pieces){page.drawRectangle({x:l,y:d,width:r-l,height:t-d,color:lib.rgb(1,1,0),opacity:.55,borderWidth:0});edits.push({page:i,kind:'planHighlight',rect:[l-1,d-1,r+1,t+1]});}
+   painted.push(rect);count++;
   }
  }
  return count;
