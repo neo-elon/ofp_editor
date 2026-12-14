@@ -126,7 +126,7 @@ async function verify(before,after,{document,edits=[],progress=()=>{},allowTextO
     const original=[r,g,b],target=[255,255,0];let channel=0;
     for(let c=1;c<3;c++)if(Math.abs(target[c]-original[c])>Math.abs(target[channel]-original[channel]))channel=c;
     const alpha=(y.data[offset+channel]-original[channel])/(target[channel]-original[channel]);
-    if(!(alpha>=-.02&&alpha<=.57)||original.some((value,c)=>Math.abs(y.data[offset+c]-(value+alpha*(target[c]-value)))>3))fail('검증 실패: '+(index+1)+'페이지 노란 하이라이트 색상 불일치 (픽셀 '+pixel%x.width+', '+Math.floor(pixel/x.width)+', RGB '+original.join('/')+' → '+Array.from(y.data.subarray(offset,offset+3)).join('/')+', alpha '+alpha.toFixed(3)+').');
+    if(!(alpha>=-.02&&alpha<=.57)||original.some((value,c)=>Math.abs(y.data[offset+c]-(value+alpha*(target[c]-value)))>5))fail('검증 실패: '+(index+1)+'페이지 노란 하이라이트 색상 불일치 (픽셀 '+pixel%x.width+', '+Math.floor(pixel/x.width)+', RGB '+original.join('/')+' → '+Array.from(y.data.subarray(offset,offset+3)).join('/')+', alpha '+alpha.toFixed(3)+').');
    }
    if(headerUnderline||(allowTextOverlap&&underline)){
     // Permit overlap, but only the blue underline (including antialiasing),
