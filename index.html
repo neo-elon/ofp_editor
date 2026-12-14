@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.14.65</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.14.66</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -200,7 +200,7 @@ async function paxLayout(page,font){
  abort('승객 인원 오른쪽에 TTL 합계를 표시할 여백이 부족합니다.');
 }
 async function discLayout(page,text,font){
- const matches=(await cachedRows(page)).filter(row=>/\bDISC\s+FUEL\s+DUE\s+TO\b/i.test(row.text));
+ const matches=(await cachedRows(page)).filter(row=>/\bDISC\s+FUEL\s+(?:[\d,]+\s+(?:LBS?|KGS?)\s+)?DUE\s+TO\b/i.test(row.text));
  if(matches.length!==1)abort('DISC FUEL DUE TO 문구가 있는 줄을 확정하지 못했습니다. 임의 위치에 DISC를 표시하지 않습니다.');
  const row=matches[0],x=Math.max(...row.items.map(t=>t.transform[4]+t.width))+10;
  for(let size=10;size>=6;size-=.5)if(x+textWidth(font,text,size)+2<=page.view[2])return {x,y:row.y,size};
@@ -959,7 +959,7 @@ async function run(file){
    (await editable(index)).drawText(text,{...position,font,color:lib.rgb(...BLUE)});
   }
   if(cfp.disc&&validPage(atsPage+2,read.numPages)){
-   const candidates=Object.keys(texts).map(Number).filter(i=>texts[i].some(line=>/\bDISC\s+FUEL\s+DUE\s+TO\b/i.test(line)));
+   const candidates=Object.keys(texts).map(Number).filter(i=>texts[i].some(line=>/\bDISC\s+FUEL\s+(?:[\d,]+\s+(?:LBS?|KGS?)\s+)?DUE\s+TO\b/i.test(line)));
    const primary=candidates.filter(i=>i>atsPage&&i<(sections['Weather Briefing']??flightInfo??read.numPages));
    const discPage=primary.length===1?primary[0]:primary.length===0&&candidates.length===1?candidates[0]:undefined;
    if(discPage===undefined)abort('DISC FUEL DUE TO 문구가 있는 페이지를 확정하지 못했습니다.');
