@@ -29,7 +29,7 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.11.54</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.14.55</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -129,9 +129,9 @@ function parseCFP(lines){
  return {plan,flight:f[1],origin:f[2],dest:f[3],date:Number(f[4])+' '+MONTHS[mon]+' '+(2000+Number(f[6])),disc,times,route,routeCode:parseRouteCode(lines)};
 }
 function parseATS(lines,dest){
- const t='\n'+lines.join('\n')+'\n',i=t.search(/\n-N\d{4}[A-Z]\d{3}\b/);if(i<0)abort('ATS Route 시작 부분을 찾지 못했습니다.');
+ const t='\n'+lines.join('\n')+'\n',i=t.search(/\n-(?:[NK]\d{4}|M\d{3})(?:[FA]\d{3}|[SM]\d{4})\b/);if(i<0)abort('ATS Route 시작 부분을 찾지 못했습니다.');
  const a=t.slice(i+1),j=a.search(new RegExp('\\n-'+dest+'\\d{4}\\b'));if(j<0)abort('ATS 목적지를 찾지 못했습니다.');
- return a.slice(0,j).replace(/^-N\d{4}[A-Z]\d{3}\s*/,'').replace(/\s+/g,' ').trim();
+ return a.slice(0,j).replace(/^-(?:[NK]\d{4}|M\d{3})(?:[FA]\d{3}|[SM]\d{4})\s*/,'').replace(/\s+/g,' ').trim();
 }
 function norm(t){t=t.split('/')[0].toUpperCase().replace(/[^A-Z0-9]/g,'');
  let m=t.match(/^([NS])(\d{2})([EW])(\d{3})$/);if(m)return m[2]+m[1]+m[4]+m[3];
@@ -880,10 +880,10 @@ function findATS(texts,cfp,flightInfo){
   if(!header||header.match(/^\(FPL-([A-Z0-9]+)-IS/)[1]!==cfp.flight)continue;
   if(flightInfo!==undefined&&page>=flightInfo)continue;
   try{parseATS(lines,cfp.dest)}catch(e){continue}
-  const routeStart=lines.findIndex(line=>/^-N\d{4}[A-Z]\d{3}\b/.test(line));
+  const routeStart=lines.findIndex(line=>/^-(?:[NK]\d{4}|M\d{3})(?:[FA]\d{3}|[SM]\d{4})\b/.test(line));
   const departure=lines.slice(lines.indexOf(header)+1,routeStart).map(line=>line.match(/^-([A-Z]{4})(\d{4})\b/)).find(Boolean);
   // The destination also starts with -ICAOhhmm: only read departure before Item 15.
-  if(departure&&departure[1]!==cfp.origin)continue;
+  if(!departure||departure[1]!==cfp.origin)continue;
   candidates.push({page,submitted:/\bCOPY\s+OF\s+ATS\s+FPL\b/i.test(lines.join(' ')),standalone:lines[0]===header});
  }
  const submitted=candidates.filter(c=>c.submitted),standalone=candidates.filter(c=>c.standalone);
@@ -956,7 +956,8 @@ async function run(file){
   }
   if(cfp.disc&&validPage(atsPage+2,read.numPages)){
    const candidates=Object.keys(texts).map(Number).filter(i=>texts[i].some(line=>/\bDISC\s+FUEL\s+DUE\s+TO\b/i.test(line)));
-   const discPage=candidates.includes(atsPage+2)?atsPage+2:candidates.length===1?candidates[0]:undefined;
+   const primary=candidates.filter(i=>i>atsPage&&i<(sections['Weather Briefing']??flightInfo??read.numPages));
+   const discPage=primary.length===1?primary[0]:primary.length===0&&candidates.length===1?candidates[0]:undefined;
    if(discPage===undefined)abort('DISC FUEL DUE TO 문구가 있는 페이지를 확정하지 못했습니다.');
    const source=await read.getPage(discPage+1),text='DISC '+cfp.disc,position=await discLayout(source,text,font);
    const clear=await safety.whitespace(source,document),{x,y,size}=position;
