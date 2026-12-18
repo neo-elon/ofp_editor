@@ -30,7 +30,7 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.18.1</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.18.2</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -48,7 +48,7 @@ html,body{overscroll-behavior-y:none}
 </section><p class="note">PDF는 서버로 업로드되지 않고 이 기기의 브라우저에서 처리됩니다. 원본은 변경하지 않습니다. 현재 버전은 처음 접속할 때 인터넷 연결이 필요하며, 오프라인 캐시 기능은 아직 포함되지 않았습니다. 회사 보안 규정을 확인하세요.</p></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="pdf-safety.js?v=2026121801"></script>
+<script src="pdf-safety.js?v=2026121802"></script>
 <script>
 (function(){
 'use strict';
@@ -379,7 +379,7 @@ function paKoreanImage(text,size,document){
  canvas.height=ascent+descent+pad*2;
  ctx.font=font;ctx.textBaseline='alphabetic';ctx.fillStyle='rgb(2,85,214)';
  ctx.fillText(text,pad+left,pad+ascent);
- const result={data:canvas.toDataURL('image/png'),width:canvas.width/scale,height:canvas.height/scale};
+ const result={data:canvas.toDataURL('image/png'),width:canvas.width/scale,height:canvas.height/scale,leftInset:(pad+left-(metrics.actualBoundingBoxLeft||0))/scale};
  canvas.width=0;canvas.height=0;
  return result;
 }
@@ -392,20 +392,20 @@ async function addWelcomePA(read,doc,editable,edits,cfp,font,lib,safety){
  const dateRow=rows.find(row=>/Generated\s+Date\s+Time/i.test(row.text));
  const titleRow=rows.find(row=>/Important\s+files/i.test(row.text));
  const left=titleRow?Math.min(...titleRow.items.map(item=>item.transform[4])):25;
- const title='WELCOME PA';
+ const title='Welcome PA Items';
  const fits=rect=>rect[0]>=0&&rect[1]>=0&&rect[2]<=w&&rect[3]<=h&&clear(rect)&&!edits.some(m=>m.page===0&&m.rect[0]<rect[2]&&m.rect[2]>rect[0]&&m.rect[1]<rect[3]&&m.rect[3]>rect[1]);
  for(const size of [10,9,8]){
   const ko=paKoreanImage(entry.ko,size,document),enWidth=textWidth(font,entry.en,size),titleWidth=textWidth(font,title,size);
   const width=Math.max(ko.width,enWidth,titleWidth),leading=size+5,blockHeight=ko.height+leading*2+2;
-  const preferred=dateRow?dateRow.y-20:h-55;
+  const preferred=dateRow?dateRow.y-20-2*leading:h-55-2*leading;
   const topCandidates=[preferred];for(let top=h-25;top>blockHeight+25;top-=8)topCandidates.push(top);
   for(const top of topCandidates){
    for(const x of [...new Set([left,25,Math.max(25,w-width-25)])]){
-    const rect=[x-3,top-blockHeight-3,x+width+3,top+size+3];
+    const rect=[x-Math.max(3,ko.leftInset+1),top-blockHeight-3,x+width+3,top+size+3];
     if(!fits(rect))continue;
     const p=await editable(0),image=await doc.embedPng(ko.data),koY=top-leading-ko.height;
     p.drawText(title,{x,y:top,size,font,color:lib.rgb(...BLUE)});
-    p.drawPAImage(image,{x,y:koY,width:ko.width,height:ko.height});
+    p.drawPAImage(image,{x:x-ko.leftInset,y:koY,width:ko.width,height:ko.height});
     p.drawText(entry.en,{x,y:koY-leading,size,font,color:lib.rgb(...BLUE)});
     return '';
    }
