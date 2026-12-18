@@ -30,7 +30,7 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.18.2</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.18.3</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -1127,10 +1127,31 @@ function findATS(texts,cfp,flightInfo){
  return selected[0].page;
 }
 function openPDF(pdfjs,bytes){return pdfjs.getDocument({data:new Uint8Array(bytes).slice(),isEvalSupported:false,cMapUrl:'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',cMapPacked:true,standardFontDataUrl:'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/'})}
+async function addErrorNotice(read,doc,pageMap,edits,lines,lib,safety){
+ const source=await read.getPage(1),[x0,y0,w,h]=source.view;
+ if(source.rotate!==0||x0!==0||y0!==0)throw new Error('오류 표시용 첫 장 형식 미지원');
+ const clear=await safety.whitespace(source,document),scale=3,size=10,width=w-60;
+ const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+ canvas.width=Math.floor(width*scale);ctx.font=size*scale+'px sans-serif';
+ const wrapped=[];
+ for(const line of lines){let part='';for(const ch of line){if(ctx.measureText(part+ch).width>canvas.width-12&&part){wrapped.push(part);part='';}part+=ch;}wrapped.push(part);}
+ canvas.height=(wrapped.length*15+8)*scale;
+ ctx.font=size*scale+'px sans-serif';ctx.fillStyle='#D92323';ctx.textBaseline='top';
+ wrapped.forEach((line,i)=>ctx.fillText(line,4*scale,(4+i*15)*scale));
+ const height=canvas.height/scale;
+ for(let top=h-90;top>height+25;top-=8){
+  const x=30,y=top-height,rect=[x-2,y-2,x+width+2,top+2];
+  if(!clear(rect)||edits.some(m=>m.page===0&&m.rect[0]<rect[2]&&m.rect[2]>rect[0]&&m.rect[1]<rect[3]&&m.rect[3]>rect[1]))continue;
+  const image=await doc.embedPng(canvas.toDataURL('image/png'));
+  doc.getPage(pageMap[0]).drawImage(image,{x,y,width,height});edits.push({page:0,rect});return;
+ }
+ throw new Error('첫 장 오류 표시 여백 부족');
+}
+function downloadOFP(output,name){const url=URL.createObjectURL(new Blob([output],{type:'application/pdf'})),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
 async function run(file){
  if(busy)return;
  if(!/\.pdf$/i.test(file.name)&&file.type!=='application/pdf'){message('PDF 파일을 선택하세요.','error');return}
- busy=true;const tasks=[];choose.disabled=true;pct(4);message('PDF를 읽는 중입니다...');
+ busy=true;const tasks=[];let fallback=null;choose.disabled=true;pct(4);message('PDF를 읽는 중입니다...');
  try{
   if(!window.pdfjsLib||!window.PDFLib||!window.OFPSafety)abort('PDF 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
   if(['diagnose','normalize','verify','recordPage','textWidth','whitespace'].some(name=>typeof window.OFPSafety[name]!=='function'))abort('PDF 처리 모듈 버전이 일치하지 않습니다. 페이지를 새로고침한 뒤 PDF를 다시 선택하세요.');
@@ -1149,6 +1170,7 @@ async function run(file){
    await safety.verify(originalRead,read,{document,progress:(n,total)=>{pct(5+Math.round(10*n/total));message('정상화 결과 검증: '+n+' / '+total+'페이지')}});
    doc=await lib.PDFDocument.load(repaired,{updateMetadata:false,throwOnInvalidObject:true});pageMap=await mapPages(read,doc);normalized=true;
   }
+  fallback={bytes,originalRead,lib,pdfjs,safety};
   const outline=await readOutline(read);
   pct(18);message('CFP / ATS Route 및 페이지 구성을 분석 중입니다...');
   const sections={},texts={};let atsPage=-1,flightInfo=outline.FlightInfo,ocean=outline.OceanicTracks;
@@ -1230,6 +1252,8 @@ async function run(file){
   }
   const navigation=await notamLinks(read,texts);await layoutNotamUnderlines(read,navigation,document);addNotamLinks(doc,navigation,pageMap,lib,edits);
   const paMissing=await addWelcomePA(read,doc,editable,edits,cfp,font,lib,safety);
+  const warnings=[paMissing?'Welcome PA 미표시: '+paMissing:'',briefing.missing?'기상/NOTAM 시간 미표시: '+briefing.missing+'개':'',turb.missing?'TURB/CB 시간 미표시: '+turb.missing+'개':''].filter(Boolean);
+  if(warnings.length)await addErrorNotice(read,doc,pageMap,edits,['OFP Editor - WARNING',...warnings],lib,safety);
    const allBookmarks=flattenBookmarks(bookmarks);
   addBookmarks(doc,bookmarks,lib);pct(80);
   const output=await doc.save({useObjectStreams:false,updateFieldAppearances:false}),name=cfp.plan+' '+cfp.flight+' '+cfp.origin+'-'+cfp.dest+(cfp.routeCode?' '+cfp.routeCode:'')+' '+cfp.date+'.pdf';
@@ -1240,7 +1264,21 @@ async function run(file){
   const url=URL.createObjectURL(new Blob([output],{type:'application/pdf'})),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);pct(100);
   message('완료: '+name+'\nRoute: '+(result.match?'일치 — (Checked) 추가':'불일치 — 빨간 밑줄 표시')+'\nMSA/SR 하이라이트: '+highlightCount+'개\n북마크: '+allBookmarks.length+'개\n페이지 검증: '+originalRead.numPages+' → '+outputRead.numPages+(normalized?' (QPDF 정상화)':'')+(verification.overlapPages?.length?'\n주의: 기존 내용과 표시가 겹친 페이지 '+verification.overlapPages.join(', '):'')+(briefing.missing?'\n주의: 기상/NOTAM 시간 표시 여백 부족 '+briefing.missing+'개':'')+(paMissing?'\nWelcome PA 미표시: '+paMissing:'')+(turb.missing?'\n주의: TURB/CB 시간 미표시 구간 '+turb.missing+'개 (시간 또는 여백 확인 불가)':'')+'\n원본 파일은 변경되지 않았습니다.',result.match?'ok':'');
- }catch(e){progress.style.display='none';message('처리 중단: '+(e.message||String(e))+'\n검증을 통과하지 못해 다운로드하지 않습니다. 원본 PDF는 변경되지 않았습니다.','error');console.error(e)}finally{for(const task of tasks)try{await task.destroy()}catch(e){console.warn('PDF worker 정리 실패',e)}busy=false;choose.disabled=false}
+ }catch(e){
+ console.error(e);let recovered=false;
+ if(fallback)try{
+  const {bytes,originalRead,lib,pdfjs,safety}=fallback;
+  const clean=await lib.PDFDocument.load(bytes,{updateMetadata:false,throwOnInvalidObject:true});
+  const map=await mapPages(originalRead,clean),marks=[];
+  await addErrorNotice(originalRead,clean,map,marks,['OFP Editor - ERROR / 자동 수정 실패','자동 수정 사항 미적용. 원본 OFP를 직접 확인하세요.',e.message||String(e)],lib,safety);
+  const output=await clean.save({useObjectStreams:false,updateFieldAppearances:false});
+  const task=openPDF(pdfjs,output);tasks.push(task);
+  await safety.verify(originalRead,await task.promise,{document,edits:marks});
+  downloadOFP(output,file.name);pct(100);recovered=true;
+  message('자동 수정 실패: '+(e.message||String(e))+'\n첫 장에 오류를 표시한 원본 기반 PDF를 다운로드합니다. 자동 수정 사항은 적용되지 않았습니다.','error');
+ }catch(recoveryError){console.error(recoveryError)}
+ if(!recovered){progress.style.display='none';message('처리 중단: '+(e.message||String(e))+'\n안전한 오류 표시 PDF를 생성하지 못했습니다. 원본 PDF는 변경되지 않았습니다.','error');}
+ }finally{for(const task of tasks)try{await task.destroy()}catch(e){console.warn('PDF worker 정리 실패',e)}busy=false;choose.disabled=false}
 }
 })();
 </script>
