@@ -29,7 +29,8 @@ html,body{overscroll-behavior-y:none}
 </head>
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.14.68</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.18.1</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -39,6 +40,7 @@ html,body{overscroll-behavior-y:none}
 <li>CFP/ATS Route를 비교해 일치하면 (Checked)를 표시하고, 불일치 구간은 빨간 밑줄로 표시합니다.</li>
 <li>CFP Route, DISC, ETD/ETA, EDTO Entry/Exit, TURB/CB 구간 시간, 승객 인원 합계 등 필요한 표시를 PDF에 추가합니다.</li>
 <li>MSA 10,000ft 이상 및 SR 05 이상을 노란색으로 표시하고, 기상/NOTAM에 공항 및 FIR 예정 시간을 추가합니다.</li>
+<li>첫 장에 Welcome PA용 도착공항 명칭을 한글과 영문으로 표시합니다.</li>
 <li>Flight Plan, Weather Briefing, NOTAM과 하위 항목의 책갈피를 만듭니다.</li>
 <li>NOTAM의 파란 밑줄 공항 코드를 누르면 본문으로 이동하고, 본문 제목의 코드를 누르면 헤더로 돌아옵니다.</li>
 <li>원본과 결과를 대조한 뒤 정해진 파일명으로 저장하며, 검증에 실패하면 다운로드를 중단합니다.</li>
@@ -46,7 +48,7 @@ html,body{overscroll-behavior-y:none}
 </section><p class="note">PDF는 서버로 업로드되지 않고 이 기기의 브라우저에서 처리됩니다. 원본은 변경하지 않습니다. 현재 버전은 처음 접속할 때 인터넷 연결이 필요하며, 오프라인 캐시 기능은 아직 포함되지 않았습니다. 회사 보안 규정을 확인하세요.</p></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="pdf-safety.js?v=2026121468"></script>
+<script src="pdf-safety.js?v=2026121801"></script>
 <script>
 (function(){
 'use strict';
@@ -183,6 +185,235 @@ function wrap(route,font,size,max,checked){
  return lines;
 }
 function textWidth(font,text,size){return window.OFPSafety.textWidth(font,text,size)}
+
+// Welcome PA: Korean Air PA supplement 5.1–5.2, Rev.34 (2026-12-08).
+// IATA and ICAO are explicitly paired: never infer a destination from city name or alternates.
+const PA_INT_ROWS = `AKL NZAA|오클랜드|AUCKLAND
+AMS EHAM|암스테르담|AMSTERDAM|스키폴|SCHIPHOL
+ANC PANC|앵커리지|ANCHORAGE|테드 스티븐스|TED STEVENS
+AOJ RJSA|아오모리|AOMORI
+ATL KATL|애틀랜타|ATLANTA|하츠필드 잭슨 애틀랜타|HARTSFIELD JACKSON ATLANTA
+AXT RJSK|아키타|AKITA
+BAH OBBI|바레인|BAHRAIN
+BCN LEBL|바르셀로나|BARCELONA|엘프라트|EL PRAT
+BKK VTBS|방콕|BANGKOK|수완나품|SUVARNABHUMI
+BKI WBKK|코타키나발루|KOTA KINABALU
+BNE YBBN|브리즈번|BRISBANE [brizbn]
+BOM VABB|뭄바이|MUMBAI|챠뜨라빠티 시와지|CHHATRAPATI SHIVAJI
+BOS KBOS|보스턴|BOSTON|로건|LOGAN
+BUD LHBP|부다페스트|BUDAPEST|리스트 페렌츠|LISZT FERENC
+CAI HECA|카이로|CAIRO
+CAN ZGGG|광저우|GUANGZHOU|바이윈|BAI YUN
+CDG LFPG|파리|PARIS|샤를 드 골|CHARLES DE GAULLE
+CEB RPVM|세부|CEBU|막탄 세부|MACTAN CEBU
+CGK WIII|자카르타|JAKARTA|수카르노 하타|SOEKARNO HATTA
+CGO ZHCC|정저우|ZHENGZHOU
+CHC NZCH|크라이스트 처치|CHRISTCHURCH
+CMB VCBI|콜롬보|COLOMBO|반다라나이커|BANDARANAIKE
+CNS YBCS|케언스|CAIRNS
+CNX VTCC|치앙마이|CHIANGMAI
+CRK RPLC|앙헬레스|ANGELES|클라크|CLARK
+CSX ZGHA|창사|CHANGSHA|후앙후아|HUANGHUA
+CTS RJCC|삿포로|SAPPORO|신 치토세|NEW CHITOSE
+CTU ZUUU|청두|CHENGDU|청두 쌍류|CHENGDU SHUANGLIU
+CXR VVCR|나짱|NHA TRANG|깜라인|CAM RANH
+DAD VVDN|다낭|DA NANG
+DEL VIDP|델리|DELHI|인디라 간디|INDIRA GANDHI
+DEN KDEN|덴버|DENVER
+DFW KDFW|댈러스|DALLAS|댈러스 포트웰스|FORT WORTH
+DLC ZYTL|다롄|DALIAN|쪼우쑤이쯔|ZHOUSHUIZI
+DPS WADD|덴파사르 발리|DENPASAR BALI|응우라라이|NGURAH RAI [gu:rarai]
+DYG ZGDY|장자제|ZHANGJIAJIE|허화|HEUHA
+DXB OMDB|두바이|DUBAI
+EWR KEWR|뉴어크|NEWARK
+FCO LIRF|로마|ROME|피우미치노|FIUMICINO
+FOC ZSFZ|푸저우|FUZHOU|창러|CHANG LE
+FRA EDDF|프랑크푸르트|FRANKFURT
+FSZ RJNS|시즈오카|SHIZUOKA|후지산 시즈오카|Mt. FUJI SHIZUOKA
+FUK RJFF|후쿠오카|FUKUOKA
+GRU SBGR|상파울루|SAO PAULO|과루료스|GUARULHOS
+GUM PGUM|괌|GUAM
+HAN VVNB|하노이|HANOI|노이바이|NOI BAI
+HFE ZSOF|허페이|HEFEI|허페이 신치아오|HEFEI XINQIAO
+HGH ZSHC|항저우|HANGZHOU|샤오산|XIAOSHAN
+HIJ RJOA|히로시마|HIROSHIMA
+HKD RJCH|하코다테|HAKODATE
+HKG VHHH|홍콩|HONGKONG
+HNA RJSI|하나마키|HANAMAKI|이와테 하나마키|IWATE HANAMAKI
+HND RJTT|도쿄|TOKYO|하네다|HANEDA
+HKT VTSP|푸켓|PHUKET
+HNL PHNL|호놀룰루|HONOLULU|다니엘 케이 이노우에|DANIEL K. INOUYE
+IAD KIAD|워싱턴 디씨|WASHINGTON D.C|덜레스|DULLES
+IAH KIAH|휴스턴|HOUSTON|조지 부시 인터컨티넨탈|GEORGE BUSH INTERCONTINENTAL
+IKT UIII|이르쿠츠크|IRKUTSK
+IST LTFM|이스탄불|ISTANBUL
+JED OEJN|제다|JEDDAH|킹 압둘라지즈|KING ABDUL AZIZ
+JFK KJFK|뉴욕|NEW YORK|존 에프 케네디|JOHN F.KENNEDY
+KIJ RJSN|니가타|NIIGATA
+KIX RJBB|오사카|OSAKA|간사이|KANSAI
+KMG ZPPP|쿤밍|KUNMING|창쉐이|CHANGSHUI
+KMQ RJNK|고마쓰|KOMATSU
+KOJ RJFK|가고시마|KAGOSHIMA
+KTI VDTI|프놈펜|PHNOM PENH|테쪼|TECHO
+KTM VNKT|카트만두|KATHMANDU|트리부반|TRIBHUVAN
+KUL WMKK|쿠알라룸푸르|KUALA LUMPUR
+KWE ZUGY|구이양|GUIYANG|구이양 롱동바오|GUIYANG LONGDONGBAO
+LAS KLAS|라스베이거스|LAS VEGAS|해리리드|HARRY REID
+LAX KLAX|로스앤젤레스|LOS ANGELES
+LED ULLI|상트페테르부르크|ST.PETERSBURG|풀코보|PULKOVO
+LGW EGKK|런던|LONDON|개트윅|GATWICK
+LHR EGLL|런던|LONDON|히드로|HEATHROW
+LIS LPPT|리스본|LISBON
+MAD LEMD|마드리드|MADRID|바라하스|BARAJAS [bara:has]
+MDG ZYMD|무단장|MUDANJIANG|하이랑|HAILANG
+MEL YMML|멜버른|MELBOURNE
+MFM VMMC|마카오|MACAU
+MLE VRMM|말레|MALE|벨라나|VELANA
+MNL RPLL|마닐라|MANILA|니노이 아키노|NINOY AQUINO
+MUC EDDM|뮌헨|MUNICH|프란츠 요제프 슈트라우스|FRANZ JOSEF STRAUSS
+MXP LIMC|밀라노|MILAN|말펜사|MALPENSA
+NBO HKJK|나이로비|NAIROBI|조모 케냐타|JOMO KENYATTA
+NAN NFFN|난디|NADI
+NGO RJGG|나고야|NAGOYA|주부 센트레아|CHUBU CENTRAIR
+NGS RJFU|나가사키|NAGASAKI
+NKG ZSNJ|난징|NANJING|난징 루커우|NANJING LUKOU
+NNG ZGNN|난닝|NANNING|난닝 우쉬|NANNING WUXU
+NRT RJAA|도쿄|TOKYO|나리타|NARITA
+OIT RJFO|오이타|OITA
+OKA ROAH|오키나와|OKINAWA|나하|NAHA
+OKJ RJOB|오카야마|OKAYAMA
+ORD KORD|시카고|CHICAGO|오헤어|O’HARE
+OSL ENGM|오슬로|OSLO|가르데르모엔|GARDERMOEN
+PEN WMKP|페낭|PENANG
+PEK ZBAA|베이징|BEIJING|베이징 쇼우뚜|BEIJING CAPITAL
+PNH VDPP|프놈펜|PHNOM PENH
+PQC VVPQ|푸꾸옥|PHU QUOC
+PRG LKPR|프라하|PRAGUE|바츨라프 하벨|VACLAV HAVEL
+PVG ZSPD|상하이|SHANGHAI|상하이 푸동|SHANGHAI PUDONG
+RGN VYYY|양곤|YANGON
+RMQ RCMQ|타이중|TAICHUNG
+RUH OERK|리야드|RIYADH|킹칼리드|KING KHALED
+ROR PTRO|코로르|KOROR|팔라우|PALAU
+SAI VDSA|시엠립|SIEM REAP|시엠립 앙코르|SIEM REAP ANGKOR
+SDJ RJSS|센다이|SENDAI
+SEA KSEA|시애틀|SEATTLE|시애틀 타코마|SEATTLE TACOMA
+SFO KSFO|샌프란시스코|SAN FRANCISCO
+SGN VVTS|호찌민|HOCHIMINH|탄손넛|TANSONNHAT
+SHA ZSSS|상하이|SHANGHAI|홍차오|HONGQIAO
+SHE ZYTX|선양|SHENYANG|선양 타오셴|SHENYANG TAOXIAN
+SIN WSSS|싱가포르|SINGAPORE|창이|CHANGI
+SPN PGSN|사이판|SAIPAN
+SVO UUEE|모스크바|MOSCOW|쉐레메트예보|SHEREMETYEVO
+SYD YSSY|시드니|SYDNEY|킹스폴드 스미스|KINGSFORD SMITH
+SYX ZJSY|싼야|SANYA|펑황|FENGHUANG
+SZX ZGSZ|선전|SHENZHEN|선전 바오안|SHENZHEN BAOAN
+TAO ZSQD|칭다오|QINGDAO|칭다오 자오동|QINGDAO JIAODONG
+TAS UTTT|타슈켄트|TASHKENT|이슬람 카리모프 타슈켄트|ISLAM KARIMOV TASHKENT
+TKS RJOS|토쿠시마|TOKUSHIMA|토쿠시마 아와오도리|TOKUSHIMA AWAODORI
+TLV LLBG|텔 아비브|TEL AVIV|벤 구리온|BEN GURION
+TNA ZSJN|지난|JINAN|야오창|YAOQIANG
+TPE RCTP|타이베이|TAIPEI|타이완 타오위엔|TAIWAN TAOYUAN
+TSN ZBTJ|텐진|TIANJIN|빈하이|BINHAI
+TXN ZSTX|황산|HUANGSHAN|황산 툰시|HUANGSHAN TUNXI
+UBN ZMCK|울란바타르|ULAANBAATAR [u:la:n-ba:ta:r]|칭기스칸|CHINGGIS KHAAN
+UKB RJBE|고베 (오사카)|KOBE (OSAKA)|고베|KOBE
+URC ZWWW|우루무치|URUMQI|디워푸|DIWOPU
+UTP VTBU|파타야|PATTAYA|우타파오|U-TAPAO
+VIE LOWW|비엔나|VIENNA
+VVO UHWW|블라디보스토크|VLADIVOSTOK
+WEH ZSWH|웨이하이|WEIHAI|따쉐이푸오|DA SHUI PO
+WUH ZHHH|우한|WUHAN|우한 텐허|WUHAN TIANHE
+YNJ ZYYJ|옌지|YANJI|조양천|CHAOYANGCHUAN
+YNT ZSYT|옌타이|YANTAI
+YVR CYVR|밴쿠버|VANCOUVER
+YYZ CYYZ|토론토|TORONTO|레스터 비 피어슨|LESTER B.PEARSON
+XIY ZLXY|시안|XIAN|시엔양|XIANYANG
+XNN ZLXN|시닝|XINING|조가보|CAO JIAO BAO
+XMN ZSAM|샤먼|XIAMEN|까오치|GAOQI
+ZAG LDZA|자그레브|ZAGREB|프랑요 터드만|FRANJO TUDMAN
+ZRH LSZH|취리히|ZURICH`;
+const PA_DOM_ROWS = `CJJ RKTU|청주 국제공항|CHEONGJU INTERNATIONAL AIRPORT
+CJU RKPC|제주 국제공항|JEJU INTERNATIONAL AIRPORT
+GMP RKSS|김포 국제공항|GIMPO INTERNATIONAL AIRPORT
+HIN RKPS|진주 사천 공항|SACHEON AIRPORT
+ICN RKSI|인천 국제공항|INCHEON INTERNATIONAL AIRPORT
+KPO RKTH|포항 공항|POHANG AIRPORT
+KUV RKJK|군산 공항|GUNSAN AIRPORT
+KWJ RKJJ|광주 공항|GWANGJU AIRPORT
+MWX RKJB|무안 국제공항|MUAN INTERNATIONAL AIRPORT
+PUS RKPK|김해 국제공항|GIMHAE INTERNATIONAL AIRPORT
+RSU RKJY|여수 공항|YEOSU AIRPORT
+TAE RKTN|대구 국제공항|DAEGU INTERNATIONAL AIRPORT
+USN RKPU|울산 공항|ULSAN AIRPORT
+WJU RKNW|원주 공항|WONJU AIRPORT
+YNY RKNY|양양 국제공항|YANGYANG INTERNATIONAL AIRPORT`;
+function makePAName(city,airport,suffix){
+ const notePattern=/\s*\[([^\]]+)\]/g;
+ const hints=[...city.matchAll(notePattern),...(airport||'').matchAll(notePattern)].map(m=>m[0].trim());
+ const c=city.replace(notePattern,'').trim(),a=(airport||'').replace(notePattern,'').trim();
+ const cityBase=c.replace(/\s*\([^)]*\)\s*$/,'').trim();
+ const normalized=x=>x.toUpperCase().replace(/\s+/g,'');
+ const nc=normalized(cityBase),na=normalized(a);
+ const name=!a?c:na.includes(nc)?a:c+' '+a;
+ return name+suffix+(hints.length?' '+hints.join(' '):'');
+}
+const PA_NAMES=new Map();
+for(const [rows,domestic] of [[PA_INT_ROWS,false],[PA_DOM_ROWS,true]]){
+ for(const row of rows.split('\n')){
+  const [codes,cityKo,cityEn,airportKo,airportEn]=row.split('|'),[iata,icao]=codes.split(' ');
+  const entry={iata,icao,ko:domestic?cityKo:makePAName(cityKo,airportKo,' 국제공항'),en:domestic?cityEn:makePAName(cityEn,airportEn,' INTERNATIONAL AIRPORT')};
+  if(PA_NAMES.has(icao)||PA_NAMES.has(iata))throw new Error('Duplicate PA airport code: '+codes);
+  PA_NAMES.set(icao,entry);PA_NAMES.set(iata,entry);
+ }
+}
+// Helvetica remains the PDF font for Latin text. Render the Korean line at
+// 4x resolution using the device's Korean font, on a transparent background.
+function paKoreanImage(text,size,document){
+ const scale=4,font=size*scale+'px "Apple SD Gothic Neo", "Noto Sans CJK KR", "Malgun Gothic", sans-serif';
+ const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+ if(!ctx)throw new Error('Korean PA text canvas unavailable');
+ ctx.font=font;
+ const metrics=ctx.measureText(text),pad=scale*2,ascent=Math.ceil(Math.max(size*scale,metrics.actualBoundingBoxAscent||0)),descent=Math.ceil(Math.max(size*scale*.3,metrics.actualBoundingBoxDescent||0));
+ const left=Math.max(0,metrics.actualBoundingBoxLeft||0);
+ canvas.width=Math.ceil(Math.max(metrics.width,metrics.actualBoundingBoxRight||0)+left+pad*2);
+ canvas.height=ascent+descent+pad*2;
+ ctx.font=font;ctx.textBaseline='alphabetic';ctx.fillStyle='rgb(2,85,214)';
+ ctx.fillText(text,pad+left,pad+ascent);
+ const result={data:canvas.toDataURL('image/png'),width:canvas.width/scale,height:canvas.height/scale};
+ canvas.width=0;canvas.height=0;
+ return result;
+}
+async function addWelcomePA(read,doc,editable,edits,cfp,font,lib,safety){
+ const entry=PA_NAMES.get(cfp.dest.toUpperCase());
+ if(!entry)return '목록에 없는 도착공항 ('+cfp.dest+')';
+ const source=await read.getPage(1),[x0,y0,w,h]=source.view;
+ if(source.rotate!==0||x0!==0||y0!==0)return '첫 장의 회전 또는 CropBox';
+ const clear=await safety.whitespace(source,document),rows=await cachedRows(source);
+ const dateRow=rows.find(row=>/Generated\s+Date\s+Time/i.test(row.text));
+ const titleRow=rows.find(row=>/Important\s+files/i.test(row.text));
+ const left=titleRow?Math.min(...titleRow.items.map(item=>item.transform[4])):25;
+ const title='WELCOME PA';
+ const fits=rect=>rect[0]>=0&&rect[1]>=0&&rect[2]<=w&&rect[3]<=h&&clear(rect)&&!edits.some(m=>m.page===0&&m.rect[0]<rect[2]&&m.rect[2]>rect[0]&&m.rect[1]<rect[3]&&m.rect[3]>rect[1]);
+ for(const size of [10,9,8]){
+  const ko=paKoreanImage(entry.ko,size,document),enWidth=textWidth(font,entry.en,size),titleWidth=textWidth(font,title,size);
+  const width=Math.max(ko.width,enWidth,titleWidth),leading=size+5,blockHeight=ko.height+leading*2+2;
+  const preferred=dateRow?dateRow.y-20:h-55;
+  const topCandidates=[preferred];for(let top=h-25;top>blockHeight+25;top-=8)topCandidates.push(top);
+  for(const top of topCandidates){
+   for(const x of [...new Set([left,25,Math.max(25,w-width-25)])]){
+    const rect=[x-3,top-blockHeight-3,x+width+3,top+size+3];
+    if(!fits(rect))continue;
+    const p=await editable(0),image=await doc.embedPng(ko.data),koY=top-leading-ko.height;
+    p.drawText(title,{x,y:top,size,font,color:lib.rgb(...BLUE)});
+    p.drawPAImage(image,{x,y:koY,width:ko.width,height:ko.height});
+    p.drawText(entry.en,{x,y:koY-leading,size,font,color:lib.rgb(...BLUE)});
+    return '';
+   }
+  }
+ }
+ return '첫 장에 표시할 빈 공간이 부족함';
+}
+
 const PAX_HEADING=/^(?:\d+\.\s*)?PAX\s*\/\s*CARGO\s+RESERVATION\s*$/i;
 async function paxLayout(page,font){
  const rows=(await cachedRows(page)),start=rows.findIndex(row=>PAX_HEADING.test(row.text));
@@ -998,7 +1229,8 @@ async function run(file){
    if(parent)parent.children=Array.from(children,([title,source])=>({title,page:pageMap[source]}));
   }
   const navigation=await notamLinks(read,texts);await layoutNotamUnderlines(read,navigation,document);addNotamLinks(doc,navigation,pageMap,lib,edits);
-  const allBookmarks=flattenBookmarks(bookmarks);
+  const paMissing=await addWelcomePA(read,doc,editable,edits,cfp,font,lib,safety);
+   const allBookmarks=flattenBookmarks(bookmarks);
   addBookmarks(doc,bookmarks,lib);pct(80);
   const output=await doc.save({useObjectStreams:false,updateFieldAppearances:false}),name=cfp.plan+' '+cfp.flight+' '+cfp.origin+'-'+cfp.dest+(cfp.routeCode?' '+cfp.routeCode:'')+' '+cfp.date+'.pdf';
   const outputTask=openPDF(pdfjs,output);tasks.push(outputTask);const outputRead=await outputTask.promise;
@@ -1007,7 +1239,7 @@ async function run(file){
   await verifyNotamLinks(outputRead,navigation,pageMap);
   const url=URL.createObjectURL(new Blob([output],{type:'application/pdf'})),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);pct(100);
-  message('완료: '+name+'\nRoute: '+(result.match?'일치 — (Checked) 추가':'불일치 — 빨간 밑줄 표시')+'\nMSA/SR 하이라이트: '+highlightCount+'개\n북마크: '+allBookmarks.length+'개\n페이지 검증: '+originalRead.numPages+' → '+outputRead.numPages+(normalized?' (QPDF 정상화)':'')+(verification.overlapPages?.length?'\n주의: 기존 내용과 표시가 겹친 페이지 '+verification.overlapPages.join(', '):'')+(briefing.missing?'\n주의: 기상/NOTAM 시간 표시 여백 부족 '+briefing.missing+'개':'')+(turb.missing?'\n주의: TURB/CB 시간 미표시 구간 '+turb.missing+'개 (시간 또는 여백 확인 불가)':'')+'\n원본 파일은 변경되지 않았습니다.',result.match?'ok':'');
+  message('완료: '+name+'\nRoute: '+(result.match?'일치 — (Checked) 추가':'불일치 — 빨간 밑줄 표시')+'\nMSA/SR 하이라이트: '+highlightCount+'개\n북마크: '+allBookmarks.length+'개\n페이지 검증: '+originalRead.numPages+' → '+outputRead.numPages+(normalized?' (QPDF 정상화)':'')+(verification.overlapPages?.length?'\n주의: 기존 내용과 표시가 겹친 페이지 '+verification.overlapPages.join(', '):'')+(briefing.missing?'\n주의: 기상/NOTAM 시간 표시 여백 부족 '+briefing.missing+'개':'')+(paMissing?'\nWelcome PA 미표시: '+paMissing:'')+(turb.missing?'\n주의: TURB/CB 시간 미표시 구간 '+turb.missing+'개 (시간 또는 여백 확인 불가)':'')+'\n원본 파일은 변경되지 않았습니다.',result.match?'ok':'');
  }catch(e){progress.style.display='none';message('처리 중단: '+(e.message||String(e))+'\n검증을 통과하지 못해 다운로드하지 않습니다. 원본 PDF는 변경되지 않았습니다.','error');console.error(e)}finally{for(const task of tasks)try{await task.destroy()}catch(e){console.warn('PDF worker 정리 실패',e)}busy=false;choose.disabled=false}
 }
 })();
