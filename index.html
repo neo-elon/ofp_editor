@@ -30,7 +30,7 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.18.3</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.18.4</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -1187,23 +1187,43 @@ async function run(file){
   }
   const {page:cfpPage,cfp}=findCFP(texts,outline.FlightPlan);sections.FlightPlan=cfpPage;
   if(flightInfo===undefined)for(let i=cfpPage+16;i<read.numPages;i++)if(/CFP\s+PLAN\s+\d+/i.test(texts[i].join('\n'))){flightInfo=i;break}
-  atsPage=findATS(texts,cfp,flightInfo);
+  const warnings=[];try{atsPage=findATS(texts,cfp,flightInfo)}catch(e){warnings.push('ATS: '+e.message)}
   // Only inspect the primary CFP, excluding later FlightInfo copies and fuel summary rows.
   const flightEnd=atsPage>cfpPage?atsPage:flightInfo??read.numPages;
   for(let i=cfpPage;i<flightEnd;i++)for(const title of flightPlanSections(texts[i]))if(sections[title]===undefined)sections[title]=i;
-  sections['ATS FLIGHT PLAN']=atsPage;sections.Header=atsPage+1;
+  sections['ATS FLIGHT PLAN']=atsPage;sections.Header=atsPage>=0?atsPage+1:undefined;
   if(flightInfo!==undefined)sections.FlightInfo=flightInfo;if(ocean!==undefined)sections.OceanicTracks=ocean;
-  const ats=parseATS(texts[atsPage],cfp.dest),result=compare(cfp.route,ats,cfp.origin,cfp.dest);
-  pct(76);message('Route '+(result.match?'일치':'불일치')+'\nPDF에 표시와 북마크를 추가하는 중입니다...');
-  const font=await doc.embedFont(lib.StandardFonts.Helvetica),edits=[];
+  let result={match:false},routeOK=false;
+  pct(76);message('PDF에 표시와 북마크를 추가하는 중입니다...');
+  let font=await doc.embedFont(lib.StandardFonts.Helvetica);const edits=[];
   const editableCache=new Map();
   async function editable(index){if(!editableCache.has(index))editableCache.set(index,read.getPage(index+1).then(source=>safety.recordPage(doc.getPage(pageMap[index]),index,edits,source.view)));return editableCache.get(index)}
+  let turb={missing:0},briefing={missing:0},highlightCount=0,bookmarks=[],navigation=null,paMissing='',allBookmarks=[];
+  const saveOptions={useObjectStreams:false,updateFieldAppearances:false};
+  async function feature(label,fn){
+   const checkpoint=await doc.save(saveOptions),count=edits.length;
+   try{await fn();}catch(e){
+    warnings.push(label+': '+(e.message||String(e)));
+    doc=await lib.PDFDocument.load(checkpoint,{updateMetadata:false,throwOnInvalidObject:true});
+    edits.length=count;editableCache.clear();font=await doc.embedFont(lib.StandardFonts.Helvetica);
+   }
+  }
+  await feature("Route",async()=>{
+  if(atsPage<0)throw new Error('ATS 페이지 미확정');
+  result=compare(cfp.route,parseATS(texts[atsPage],cfp.dest),cfp.origin,cfp.dest);
   const atsSource=await read.getPage(atsPage+1),atsAnnotations=await atsSource.getAnnotations();
   const clearRouteArea=await safety.whitespace(atsSource,document);
   drawRoute(await editable(atsPage),cfp.route,result,font,lib,routeLayout(atsAnnotations,cfp.route,result,font,atsSource.view[2],atsSource.view[3],clearRouteArea,true));
+  routeOK=true;
+  });
+  await feature("ATS 장비 코드",async()=>{
+  if(atsPage<0)throw new Error('ATS 페이지 미확정');
+  const atsSource=await read.getPage(atsPage+1);
   const atsGuide=await atsGuideLayout(atsSource,texts[atsPage],font,safety);
   if(!atsGuide.length&&atsCodeGuide(texts[atsPage]).length)abort('ATS 장비 코드 전체를 표시할 하단 여백이 부족합니다. 원문 보호를 위해 변환을 중단합니다.');
   for(const {text,...position} of atsGuide)(await editable(atsPage)).drawText(text,{...position,font,color:lib.rgb(...BLUE)});
+  });
+  await feature("승객 합계",async()=>{
   const paxPages=Object.keys(texts).map(Number).filter(i=>texts[i].some(line=>PAX_HEADING.test(line)));
   if(paxPages.length>1)abort('PAX/CARGO RESERVATION 페이지가 여러 개여서 합계 표시 위치를 확인하지 못했습니다.');
   if(paxPages.length){
@@ -1211,9 +1231,11 @@ async function run(file){
    if(!clear([x-2,y-size*.3-2,x+textWidth(font,text,size)+2,y+size+2]))console.warn('승객 합계 표시 위치 겹침');
    (await editable(index)).drawText(text,{...position,font,color:lib.rgb(...BLUE)});
   }
-  if(cfp.disc&&validPage(atsPage+2,read.numPages)){
+  });
+  await feature("DISC",async()=>{
+  if(cfp.disc){
    const candidates=Object.keys(texts).map(Number).filter(i=>texts[i].some(line=>/\bDISC\s+FUEL\s+(?:[\d,]+\s+(?:LBS?|KGS?)\s+)?DUE\s+TO\b/i.test(line)));
-   const primary=candidates.filter(i=>i>atsPage&&i<(sections['Weather Briefing']??flightInfo??read.numPages));
+   const primary=candidates.filter(i=>i>Math.max(atsPage,cfpPage)&&i<(sections['Weather Briefing']??flightInfo??read.numPages));
    const discPage=primary.length===1?primary[0]:primary.length===0&&candidates.length===1?candidates[0]:undefined;
    if(discPage===undefined)abort('DISC FUEL DUE TO 문구가 있는 페이지를 확정하지 못했습니다.');
    const source=await read.getPage(discPage+1),text='DISC '+cfp.disc,position=await discLayout(source,text,font);
@@ -1221,10 +1243,14 @@ async function run(file){
    if(!clear([x-2,y-size*.3-2,x+textWidth(font,text,size)+2,y+size+2]))console.warn('DISC 표시 위치 겹침');
    (await editable(discPage)).drawText(text,{...position,font,color:lib.rgb(...BLUE)});
   }
+  });
+  await feature("ETD/ETA",async()=>{
   if(cfp.times&&sections['Weather Briefing']!==undefined){
    const p=await editable(sections['Weather Briefing']),t='ETD '+cfp.times[1]+' '+cfp.times[2]+'Z ETA '+cfp.times[3]+' '+cfp.times[4]+'Z';
    p.drawText(t,{x:315,y:p.getHeight()-215,size:10,font,color:lib.rgb(...BLUE)});
   }
+  });
+  await feature("EDTO",async()=>{
   const headerEntries=edtoEntries(texts[sections.Header]||[]);
   if(headerEntries.length){
    const index=sections.EDTO;
@@ -1232,15 +1258,24 @@ async function run(file){
    const source=await read.getPage(index+1),positions=await edtoLayout(source,headerEntries,font,safety);
    if(positions.length){const p=await editable(index);for(const {text,...position} of positions)p.drawText(text,{...position,font,color:lib.rgb(...BLUE)});}
   }
+  });
+  await feature("TURB/CB",async()=>{
+  if(!validPage(sections.Header,read.numPages))throw new Error('Header 미확정');
   const turbTimes=turbWaypointTimes(texts,cfpPage,flightEnd,cfp.dest,cfp.origin);
   const turbEnd=sections['Weather Briefing']>sections.Header?sections['Weather Briefing']:Math.min(read.numPages,sections.Header+8);
-  const turb=await turbLayout(read,texts,sections.Header,turbEnd,turbTimes,font,safety);
+  turb=await turbLayout(read,texts,sections.Header,turbEnd,turbTimes,font,safety);
   for(const {page,text,...position} of turb.placements)(await editable(page)).drawText(text,{...position,font,color:lib.rgb(...BLUE)});
-  const briefing=await briefingLayout(read,texts,sections,briefingTimes(texts,cfpPage,flightEnd,cfp,texts[atsPage]),font,safety);
+  });
+  await feature("기상/NOTAM 시간",async()=>{
+  briefing=await briefingLayout(read,texts,sections,briefingTimes(texts,cfpPage,flightEnd,cfp,texts[atsPage]||[]),font,safety);
   for(const {page,text,...position} of briefing.placements)(await editable(page)).drawText(text,{...position,font,color:lib.rgb(...BLUE)});
-  const highlightCount=await addPlanHighlights(read,doc,pageMap,texts,cfpPage,flightEnd,lib,edits);
+  });
+  await feature("MSA/SR",async()=>{
+  highlightCount=await addPlanHighlights(read,doc,pageMap,texts,cfpPage,flightEnd,lib,edits);
+  });
+  await feature("북마크",async()=>{
   const order=['FlightPlan','ATS FLIGHT PLAN','Header','Weather Briefing','Notam 1','Notam 2','Notam 3','FlightInfo','OceanicTracks'];
-  const bookmarks=order.filter(k=>validPage(sections[k],read.numPages)).map(k=>({title:k,page:pageMap[sections[k]]}));
+  bookmarks=order.filter(k=>validPage(sections[k],read.numPages)).map(k=>({title:k,page:pageMap[sections[k]]}));
   const weather=bookmarks.find(item=>item.title==='Weather Briefing');
   if(weather)weather.children=['WindTemp','SIGWX','ASC(TURB)','Cross Chart'].filter(k=>validPage(sections[k],read.numPages)).map(k=>({title:k,page:pageMap[sections[k]]}));
   const flightPlan=bookmarks.find(item=>item.title==='FlightPlan');
@@ -1250,20 +1285,27 @@ async function run(file){
    const parent=bookmarks.find(item=>item.title===title);
    if(parent)parent.children=Array.from(children,([title,source])=>({title,page:pageMap[source]}));
   }
-  const navigation=await notamLinks(read,texts);await layoutNotamUnderlines(read,navigation,document);addNotamLinks(doc,navigation,pageMap,lib,edits);
-  const paMissing=await addWelcomePA(read,doc,editable,edits,cfp,font,lib,safety);
-  const warnings=[paMissing?'Welcome PA 미표시: '+paMissing:'',briefing.missing?'기상/NOTAM 시간 미표시: '+briefing.missing+'개':'',turb.missing?'TURB/CB 시간 미표시: '+turb.missing+'개':''].filter(Boolean);
-  if(warnings.length)await addErrorNotice(read,doc,pageMap,edits,['OFP Editor - WARNING',...warnings],lib,safety);
-   const allBookmarks=flattenBookmarks(bookmarks);
-  addBookmarks(doc,bookmarks,lib);pct(80);
-  const output=await doc.save({useObjectStreams:false,updateFieldAppearances:false}),name=cfp.plan+' '+cfp.flight+' '+cfp.origin+'-'+cfp.dest+(cfp.routeCode?' '+cfp.routeCode:'')+' '+cfp.date+'.pdf';
+  allBookmarks=flattenBookmarks(bookmarks);addBookmarks(doc,bookmarks,lib);
+  });
+  await feature("NOTAM 링크",async()=>{
+  navigation=await notamLinks(read,texts);await layoutNotamUnderlines(read,navigation,document);addNotamLinks(doc,navigation,pageMap,lib,edits);
+  });
+  await feature("Welcome PA",async()=>{
+  paMissing=await addWelcomePA(read,doc,editable,edits,cfp,font,lib,safety);
+  });
+  if(paMissing)warnings.push('Welcome PA 미표시: '+paMissing);
+  if(briefing.missing)warnings.push('기상/NOTAM 시간 미표시: '+briefing.missing+'개');
+  if(turb.missing)warnings.push('TURB/CB 시간 미표시: '+turb.missing+'개');
+  if(warnings.length)await addErrorNotice(read,doc,pageMap,edits,['OFP Editor - WARNING / 일부 기능 미적용',...warnings],lib,safety);
+  pct(80);
+  const output=await doc.save(saveOptions),name=cfp.plan+' '+cfp.flight+' '+cfp.origin+'-'+cfp.dest+(cfp.routeCode?' '+cfp.routeCode:'')+' '+cfp.date+'.pdf';
   const outputTask=openPDF(pdfjs,output);tasks.push(outputTask);const outputRead=await outputTask.promise;
   const verification=await safety.verify(originalRead,outputRead,{document,edits,allowTextOverlap:true,progress:(n,total)=>{pct(80+Math.round(19*n/total));message('다운로드 전 원본/결과 대조: '+n+' / '+total+'페이지')}});
-  await verifyBookmarks(outputRead,bookmarks,pageMap);
-  await verifyNotamLinks(outputRead,navigation,pageMap);
+  if(!warnings.some(w=>w.startsWith('북마크:')))await verifyBookmarks(outputRead,bookmarks,pageMap);
+  if(navigation&&!warnings.some(w=>w.startsWith('NOTAM 링크:')))await verifyNotamLinks(outputRead,navigation,pageMap);
   const url=URL.createObjectURL(new Blob([output],{type:'application/pdf'})),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);pct(100);
-  message('완료: '+name+'\nRoute: '+(result.match?'일치 — (Checked) 추가':'불일치 — 빨간 밑줄 표시')+'\nMSA/SR 하이라이트: '+highlightCount+'개\n북마크: '+allBookmarks.length+'개\n페이지 검증: '+originalRead.numPages+' → '+outputRead.numPages+(normalized?' (QPDF 정상화)':'')+(verification.overlapPages?.length?'\n주의: 기존 내용과 표시가 겹친 페이지 '+verification.overlapPages.join(', '):'')+(briefing.missing?'\n주의: 기상/NOTAM 시간 표시 여백 부족 '+briefing.missing+'개':'')+(paMissing?'\nWelcome PA 미표시: '+paMissing:'')+(turb.missing?'\n주의: TURB/CB 시간 미표시 구간 '+turb.missing+'개 (시간 또는 여백 확인 불가)':'')+'\n원본 파일은 변경되지 않았습니다.',result.match?'ok':'');
+  message('완료: '+name+'\nRoute: '+(!routeOK?'미확인':result.match?'일치 — (Checked) 추가':'불일치 — 빨간 밑줄 표시')+'\nMSA/SR 하이라이트: '+highlightCount+'개\n북마크: '+allBookmarks.length+'개\n페이지 검증: '+originalRead.numPages+' → '+outputRead.numPages+(normalized?' (QPDF 정상화)':'')+(verification.overlapPages?.length?'\n주의: 기존 내용과 표시가 겹친 페이지 '+verification.overlapPages.join(', '):'')+(briefing.missing?'\n주의: 기상/NOTAM 시간 표시 여백 부족 '+briefing.missing+'개':'')+(paMissing?'\nWelcome PA 미표시: '+paMissing:'')+(turb.missing?'\n주의: TURB/CB 시간 미표시 구간 '+turb.missing+'개 (시간 또는 여백 확인 불가)':'')+'\n원본 파일은 변경되지 않았습니다.',warnings.length?'error':result.match?'ok':'');
  }catch(e){
  console.error(e);let recovered=false;
  if(fallback)try{
