@@ -107,9 +107,10 @@ async function verify(before,after,{document,edits=[],progress=()=>{},allowTextO
   const mask=masks.length?new Uint8Array(x.width*x.height):null;
   for(const [i,[left,top,right,bottom]] of masks.entries())for(let row=Math.max(0,top);row<=Math.min(x.height-1,bottom);row++){
    const start=Math.max(0,left),end=Math.min(x.width-1,right);
-   if(start<=end)for(let column=start;column<=end;column++)mask[row*x.width+column]|=marks[i].kind==='planHighlight'?8:marks[i].kind==='notam1HeaderUnderline'?4:marks[i].kind==='notamUnderline'?2:1;
+   if(start<=end)for(let column=start;column<=end;column++)mask[row*x.width+column]|=marks[i].kind==='paImage'?16:marks[i].kind==='planHighlight'?8:marks[i].kind==='notam1HeaderUnderline'?4:marks[i].kind==='notamUnderline'?2:1;
   }
   const oldPixels=new Uint32Array(x.data.buffer,x.data.byteOffset,x.data.byteLength/4),newPixels=new Uint32Array(y.data.buffer,y.data.byteOffset,y.data.byteLength/4);
+  let paImageChanges=0;
   for(let pixel=0;pixel<oldPixels.length;pixel++){
    const offset=pixel*4,masked=mask&&mask[pixel];
    const r=x.data[offset],g=x.data[offset+1],b=x.data[offset+2];
@@ -131,6 +132,12 @@ async function verify(before,after,{document,edits=[],progress=()=>{},allowTextO
     for(let c=0;c<3;c++){const delta=target[c]-original[c],actual=y.data[offset+c]-original[c];if(delta===0){if(Math.abs(actual)>5){low=1;high=0;}}else{const a=(actual-5)/delta,b=(actual+5)/delta;low=Math.max(low,Math.min(a,b));high=Math.min(high,Math.max(a,b));}}
     if(low>high)fail('검증 실패: '+(index+1)+'페이지 노란 하이라이트 색상 불일치 (픽셀 '+pixel%x.width+', '+Math.floor(pixel/x.width)+', RGB '+original.join('/')+' → '+Array.from(y.data.subarray(offset,offset+3)).join('/')+', alpha '+alpha.toFixed(3)+').');
    }
+   if(masked&16){
+    const original=[r,g,b],blue=[2,85,214];let low=0,high=1;
+    for(let c=0;c<3;c++){const delta=blue[c]-original[c],actual=y.data[offset+c]-original[c];if(delta===0){if(Math.abs(actual)>6){low=1;high=0;}}else{const a=(actual-6)/delta,b=(actual+6)/delta;low=Math.max(low,Math.min(a,b));high=Math.min(high,Math.max(a,b));}}
+    if(low>high)fail('검증 실패: '+(index+1)+'페이지 한글 PA 색상 불일치.');
+    if(Math.max(...original.map((v,c)=>Math.abs(v-y.data[offset+c])))>6)paImageChanges++;
+   }
    if(headerUnderline||(allowTextOverlap&&underline)){
     // Permit overlap, but only the blue underline (including antialiasing),
     // never arbitrary changes or erasure inside the small recorded rectangle.
@@ -143,6 +150,7 @@ async function verify(before,after,{document,edits=[],progress=()=>{},allowTextO
    }
    if(underline&&!allowTextOverlap&&!(y.data[offset]<r&&y.data[offset+1]<=g&&y.data[offset+2]>=Math.min(b,214)-1&&y.data[offset+2]<=Math.max(b,214)+1&&y.data[offset+2]-y.data[offset]>b-r&&y.data[offset+2]-y.data[offset+1]>=b-g))fail('검증 실패: NOTAM 밑줄 색상 ('+[r,g,b]+' → '+Array.from(y.data.subarray(offset,offset+3))+').');
   }
+  if(marks.some(m=>m.kind==='paImage')&&!paImageChanges)fail('검증 실패: '+(index+1)+'페이지 한글 PA가 표시되지 않았습니다.');
   if(!cached){digest=digest||await pixelDigest(x);if(digest)snapshots.set(index,{text:oldText,width,height,digest})}
   a.cleanup();b.cleanup();progress(index+1,before.numPages);
  }
@@ -156,7 +164,7 @@ function recordPage(page,index,edits,view){
  };
  return {getHeight:()=>page.getHeight(),getWidth:()=>page.getWidth(),drawText(text,opts){
   const width=textWidth(opts.font,text,opts.size);add({text,x:opts.x,y:opts.y,rect:[opts.x-2,opts.y-opts.size*.3-2,opts.x+width+2,opts.y+opts.size+2]});page.drawText(text,opts);
- },drawLine(opts){const {start:a,end:b}=opts;add({rect:[Math.min(a.x,b.x)-2,Math.min(a.y,b.y)-2,Math.max(a.x,b.x)+2,Math.max(a.y,b.y)+2]});page.drawLine(opts)}};
+ },drawPAImage(image,opts){const {x,y,width,height}=opts;add({kind:'paImage',rect:[x-2,y-2,x+width+2,y+height+2]});page.drawImage(image,opts);},drawLine(opts){const {start:a,end:b}=opts;add({rect:[Math.min(a.x,b.x)-2,Math.min(a.y,b.y)-2,Math.max(a.x,b.x)+2,Math.max(a.y,b.y)+2]});page.drawLine(opts)}};
 }
 const api={diagnose,normalizeWithModule,normalize,verify,recordPage,textWidth,whitespace};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.OFPSafety=api;
