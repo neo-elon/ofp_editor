@@ -30,7 +30,7 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.5</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.6</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -1350,7 +1350,16 @@ async function run(file){
   if(navigation&&!warnings.some(w=>w.startsWith('NOTAM 링크:')))await verifyNotamLinks(outputRead,navigation,pageMap);
   const url=URL.createObjectURL(new Blob([output],{type:'application/pdf'})),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);pct(100);
-  message('완료: '+name+'\nRoute: '+(!routeOK?'미확인':result.match?'일치 — (Checked) 추가':'불일치 — 빨간 밑줄 표시')+'\nMSA/SR 하이라이트: '+highlightCount+'개\n북마크: '+allBookmarks.length+'개\n페이지 검증: '+originalRead.numPages+' → '+outputRead.numPages+(normalized?' (QPDF 정상화)':'')+(verification.overlapPages?.length?'\n주의: 기존 내용과 표시가 겹친 페이지 '+verification.overlapPages.join(', '):'')+(briefing.missing?'\n주의: 기상/NOTAM 시간 표시 여백 부족 '+briefing.missing+'개':'')+(paMissing?'\nWelcome PA 미표시: '+paMissing:'')+(turb.missing?'\n주의: TURB/CB 시간 미표시 구간 '+turb.missing+'개 (시간 또는 여백 확인 불가)':'')+'\n원본 파일은 변경되지 않았습니다.',warnings.length?'error':result.match?'ok':'');
+  status.className='';status.replaceChildren();
+  function statusLine(value,error=false){const line=document.createElement('div');line.textContent=value;line.style.color=error?'#ba2c23':'#137243';status.appendChild(line);}
+  statusLine('완료: '+name);
+  statusLine('Route: '+(!routeOK?'미확인':result.match?'일치 — (Checked) 추가':'불일치 — 빨간 밑줄 표시'),!routeOK||!result.match);
+  statusLine('MSA/SR 하이라이트: '+highlightCount+'개',warnings.some(w=>w.startsWith('MSA/SR:')));
+  statusLine('북마크: '+allBookmarks.length+'개',warnings.some(w=>w.startsWith('북마크:')));
+  statusLine('페이지 검증: '+originalRead.numPages+' → '+outputRead.numPages+(normalized?' (QPDF 정상화)':''));
+  statusLine('원본 파일은 변경되지 않았습니다.');
+  if(verification.overlapPages?.length)statusLine('주의: 기존 내용과 표시가 겹친 페이지 '+verification.overlapPages.join(', '),true);
+  for(const warning of warnings)statusLine(warning,true);
  }catch(e){
  console.error(e);let recovered=false;
  if(fallback)try{
