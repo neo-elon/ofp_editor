@@ -30,7 +30,7 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.17</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.18</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -48,7 +48,7 @@ html,body{overscroll-behavior-y:none}
 </section><p class="note">PDF는 서버로 업로드되지 않고 이 기기의 브라우저에서 처리됩니다. 원본은 변경하지 않습니다. 현재 버전은 처음 접속할 때 인터넷 연결이 필요하며, 오프라인 캐시 기능은 아직 포함되지 않았습니다. 회사 보안 규정을 확인하세요.</p></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="pdf-safety.js?v=2026121917"></script>
+<script src="pdf-safety.js?v=2026121918"></script>
 <script>
 (function(){
 'use strict';
@@ -1115,6 +1115,10 @@ async function atsGuideLayout(page,lines,font,safety){
  }
  return [];
 }
+// A dispatch note can mention the submitted FPL even when it is absent.
+function hasSubmittedATSMarker(lines){
+ return lines.some(line=>/^\s*\*?\s*COPY\s+OF\s+ATS\s+FPL\s*,?\s+SUBMITTED\s+AT\s+\d{4}Z\b/i.test(line));
+}
 function findATS(texts,cfp,flightInfo){
  const candidates=[];
  for(const [index,lines] of Object.entries(texts)){
@@ -1126,7 +1130,7 @@ function findATS(texts,cfp,flightInfo){
   const departure=lines.slice(lines.indexOf(header)+1,routeStart).map(line=>line.match(/^-([A-Z]{4})(\d{4})\b/)).find(Boolean);
   // The destination also starts with -ICAOhhmm: only read departure before Item 15.
   if(!departure||departure[1]!==cfp.origin)continue;
-  candidates.push({page,submitted:/\bCOPY\s+OF\s+ATS\s+FPL\b/i.test(lines.join(' ')),standalone:lines[0]===header});
+  candidates.push({page,submitted:hasSubmittedATSMarker(lines),standalone:lines[0]===header});
  }
  const submitted=candidates.filter(c=>c.submitted),standalone=candidates.filter(c=>c.standalone);
  const selected=submitted;
@@ -1165,7 +1169,7 @@ function offerErrorReport(messages){
   const type=/검증|위치/.test(m)?'검증 실패':/여백/.test(m)?'표시 여백 부족':/미확인|미확정|인식|미표시/.test(m)?'인식 또는 표시 실패':'처리 오류';
   return label+': '+type+(page?' ('+page[1]+'페이지)':'');
  });
- const body='Version: 2026.12.19.17\nUTC: '+new Date().toISOString()+'\n'+[...new Set(safe)].join('\n');
+ const body='Version: 2026.12.19.18\nUTC: '+new Date().toISOString()+'\n'+[...new Set(safe)].join('\n');
  const link=document.createElement('a');link.textContent='GitHub 오류 보고 (운항정보 제외)';link.href='https://github.com/neo-elon/ofp_editor/issues/new?title='+encodeURIComponent('OFP Editor runtime error')+'&body='+encodeURIComponent(body);link.target='_blank';link.rel='noopener noreferrer';link.style.display='block';link.style.marginTop='12px';status.appendChild(link);
 }
 async function run(file){
@@ -1174,7 +1178,7 @@ async function run(file){
  busy=true;const tasks=[];let fallback=null;choose.disabled=true;pct(4);message('PDF를 읽는 중입니다...');
  try{
   if(!window.pdfjsLib||!window.PDFLib||!window.OFPSafety)abort('PDF 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
-  if(['diagnose','normalize','verify','recordPage','textWidth','whitespace'].some(name=>typeof window.OFPSafety[name]!=='function'))abort('PDF 처리 모듈 버전이 일치하지 않습니다. 페이지를 새로고침한 뒤 PDF를 다시 선택하세요.');
+  if(['savePDF','diagnose','normalize','verify','recordPage','textWidth','whitespace'].some(name=>typeof window.OFPSafety[name]!=='function'))abort('PDF 처리 모듈 버전이 일치하지 않습니다. 페이지를 새로고침한 뒤 PDF를 다시 선택하세요.');
   const pdfjs=window.pdfjsLib,lib=window.PDFLib,safety=window.OFPSafety;pdfjs.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
   const bytes=await file.arrayBuffer();
   // The PDF stays in memory. External CMaps/fonts are library assets, never uploaded PDF data.
@@ -1207,7 +1211,7 @@ async function run(file){
   }
   const {page:cfpPage,cfp}=findCFP(texts,outline.FlightPlan);sections.FlightPlan=cfpPage;
   if(flightInfo===undefined)for(let i=cfpPage+16;i<read.numPages;i++)if(/CFP\s+PLAN\s+\d+/i.test(texts[i].join('\n'))){flightInfo=i;break}
-  const warnings=[];const atsAbsent=!Object.values(texts).some(lines=>/\bCOPY\s+OF\s+ATS\s+FPL\b/i.test(lines.join(' ')));
+  const warnings=[];const atsAbsent=!Object.values(texts).some(hasSubmittedATSMarker);
   if(!atsAbsent)try{atsPage=findATS(texts,cfp,flightInfo)}catch(e){warnings.push('ATS: '+e.message)}
   // Only inspect the primary CFP, excluding later FlightInfo copies and fuel summary rows.
   const flightEnd=atsPage>cfpPage?atsPage:flightInfo??read.numPages;
@@ -1222,12 +1226,12 @@ async function run(file){
   let turb={missing:0},briefing={missing:0},highlightCount=0,bookmarks=[],navigation=null,paMissing='',allBookmarks=[];
   const saveOptions={useObjectStreams:false,updateFieldAppearances:false};
   async function feature(label,fn){
-   const checkpoint=await doc.save(saveOptions),count=edits.length;
+   const checkpoint=await safety.savePDF(doc,lib,saveOptions),count=edits.length;
    try{
     await fn();
     const marks=edits.slice(count);
     if(marks.length||label==='북마크'||label==='NOTAM 링크'){
-     const candidate=await doc.save(saveOptions),task=openPDF(pdfjs,candidate);
+     const candidate=await safety.savePDF(doc,lib,saveOptions),task=openPDF(pdfjs,candidate);
      try{
       const checked=await task.promise;
       await safety.verify(originalRead,checked,{document,edits,allowTextOverlap:true,pageIndices:[...new Set(marks.map(m=>m.page))]});
@@ -1376,7 +1380,7 @@ async function run(file){
   if(turb.missing)warnings.push('TURB/CB 시간 미표시: '+turb.missing+'개');
   if(warnings.length)await addErrorNotice(read,doc,pageMap,edits,['OFP Editor - WARNING / 일부 기능 미적용',...warnings],lib,safety);
   pct(80);
-  const output=await doc.save(saveOptions),name=cfp.plan+' '+cfp.flight+' '+cfp.origin+'-'+cfp.dest+(cfp.routeCode?' '+cfp.routeCode:'')+' '+cfp.date+'.pdf';
+  const output=await safety.savePDF(doc,lib,saveOptions),name=cfp.plan+' '+cfp.flight+' '+cfp.origin+'-'+cfp.dest+(cfp.routeCode?' '+cfp.routeCode:'')+' '+cfp.date+'.pdf';
   const outputTask=openPDF(pdfjs,output);tasks.push(outputTask);const outputRead=await outputTask.promise;
   const verification=await safety.verify(originalRead,outputRead,{document,edits,allowTextOverlap:true,progress:(n,total)=>{pct(80+Math.round(19*n/total));message('다운로드 전 원본/결과 대조: '+n+' / '+total+'페이지')}});
   if(!warnings.some(w=>w.startsWith('북마크:')))await verifyBookmarks(outputRead,bookmarks,pageMap);
@@ -1401,7 +1405,7 @@ async function run(file){
   const clean=await lib.PDFDocument.load(bytes,{updateMetadata:false,throwOnInvalidObject:true});
   const map=await mapPages(originalRead,clean),marks=[];
   await addErrorNotice(originalRead,clean,map,marks,['OFP Editor - ERROR / 자동 수정 실패','자동 수정 사항 미적용. 원본 OFP를 직접 확인하세요.',e.message||String(e)],lib,safety);
-  const output=await clean.save({useObjectStreams:false,updateFieldAppearances:false});
+  const output=await safety.savePDF(clean,lib,{useObjectStreams:false,updateFieldAppearances:false});
   const task=openPDF(pdfjs,output);tasks.push(task);
   await safety.verify(originalRead,await task.promise,{document,edits:marks});
   downloadOFP(output,file.name);pct(100);recovered=true;
