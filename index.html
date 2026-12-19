@@ -30,7 +30,7 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.7</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.8</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -1195,7 +1195,8 @@ async function run(file){
   }
   const {page:cfpPage,cfp}=findCFP(texts,outline.FlightPlan);sections.FlightPlan=cfpPage;
   if(flightInfo===undefined)for(let i=cfpPage+16;i<read.numPages;i++)if(/CFP\s+PLAN\s+\d+/i.test(texts[i].join('\n'))){flightInfo=i;break}
-  const warnings=[];try{atsPage=findATS(texts,cfp,flightInfo)}catch(e){warnings.push('ATS: '+e.message)}
+  const warnings=[];const atsAbsent=!Object.values(texts).some(lines=>lines.some(line=>/\(FPL-|\bATS\s+FLIGHT\s+PLAN\b|\bCOPY\s+OF\s+ATS\s+FPL\b/i.test(line)));
+  try{atsPage=findATS(texts,cfp,flightInfo)}catch(e){warnings.push(atsAbsent?'Route : 미확인 (ATS FLIGHT PLAN 없음)':'ATS: '+e.message)}
   // Only inspect the primary CFP, excluding later FlightInfo copies and fuel summary rows.
   const flightEnd=atsPage>cfpPage?atsPage:flightInfo??read.numPages;
   for(let i=cfpPage;i<flightEnd;i++)for(const title of flightPlanSections(texts[i]))if(sections[title]===undefined)sections[title]=i;
@@ -1240,6 +1241,7 @@ async function run(file){
    }
   }
   await feature("Route",async()=>{
+  if(atsAbsent)return;
   if(atsPage<0)throw new Error('ATS 페이지 미확정');
   result=compare(cfp.route,parseATS(texts[atsPage],cfp.dest),cfp.origin,cfp.dest);
   const atsSource=await read.getPage(atsPage+1),atsAnnotations=await atsSource.getAnnotations();
@@ -1248,6 +1250,7 @@ async function run(file){
   routeOK=true;
   });
   await feature("ATS 장비 코드",async()=>{
+  if(atsAbsent)return;
   if(atsPage<0)throw new Error('ATS 페이지 미확정');
   const atsSource=await read.getPage(atsPage+1);
   const atsGuide=await atsGuideLayout(atsSource,texts[atsPage],font,safety);
@@ -1358,13 +1361,13 @@ async function run(file){
   status.className='';status.replaceChildren();
   function statusLine(value,error=false){const line=document.createElement('div');line.textContent=value;line.style.color=error?'#ba2c23':'#137243';status.appendChild(line);}
   statusLine('완료: '+name);
-  statusLine('Route: '+(!routeOK?'미확인':result.match?'일치 — (Checked) 추가':'불일치 — 빨간 밑줄 표시'),!routeOK||!result.match);
+  statusLine('Route : '+(!routeOK?(atsAbsent?'미확인 (ATS FLIGHT PLAN 없음)':'미확인'):result.match?'일치 — (Checked) 추가':'불일치 — 빨간 밑줄 표시'),!routeOK||!result.match);
   statusLine('MSA/SR 하이라이트: '+highlightCount+'개',warnings.some(w=>w.startsWith('MSA/SR:')));
   statusLine('북마크: '+allBookmarks.length+'개',warnings.some(w=>w.startsWith('북마크:')));
   statusLine('페이지 검증: '+originalRead.numPages+' → '+outputRead.numPages+(normalized?' (QPDF 정상화)':''));
   statusLine('원본 파일은 변경되지 않았습니다.');
   if(verification.overlapPages?.length)statusLine('주의: 기존 내용과 표시가 겹친 페이지 '+verification.overlapPages.join(', '),true);
-  for(const warning of warnings)statusLine(warning,true);
+  for(const warning of warnings)if(warning!=='Route : 미확인 (ATS FLIGHT PLAN 없음)')statusLine(warning,true);
  }catch(e){
  console.error(e);let recovered=false;
  if(fallback)try{
