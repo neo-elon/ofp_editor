@@ -72,12 +72,12 @@ async function pixelDigest(pixels){
  return new Uint8Array(await root.crypto.subtle.digest('SHA-256',pixels.data));
 }
 function sameDigest(a,b){return a.length===b.length&&a.every((value,index)=>value===b[index])}
-async function verify(before,after,{document,edits=[],progress=()=>{},allowTextOverlap=false}){
+async function verify(before,after,{document,edits=[],progress=()=>{},allowTextOverlap=false,pageIndices=null}){
  if(before.numPages!==after.numPages)fail('검증 실패: 원본 '+before.numPages+' / 결과 '+after.numPages+'페이지. 다운로드하지 않습니다.');
  let snapshots=sourceSnapshots.get(before);if(!snapshots){snapshots=new Map();sourceSnapshots.set(before,snapshots)}
  const overlapPages=new Set();
  const editsByPage=new Map();for(const edit of edits){if(!editsByPage.has(edit.page))editsByPage.set(edit.page,[]);editsByPage.get(edit.page).push(edit)}
- for(let index=0;index<before.numPages;index++){
+ for(const index of (pageIndices??Array.from({length:before.numPages},(_,i)=>i))){
   const a=await before.getPage(index+1),b=await after.getPage(index+1),marks=editsByPage.get(index)||[];
   if(geometry(a)!==geometry(b))fail('검증 실패: '+(index+1)+'페이지 크기/회전/순서가 다릅니다.');
   const cached=snapshots.get(index),oldText=cached?.text||(await a.getTextContent()).items.filter(t=>typeof t.str==='string').map(textKey);
@@ -107,7 +107,7 @@ async function verify(before,after,{document,edits=[],progress=()=>{},allowTextO
   const mask=masks.length?new Uint8Array(x.width*x.height):null;
   for(const [i,[left,top,right,bottom]] of masks.entries())for(let row=Math.max(0,top);row<=Math.min(x.height-1,bottom);row++){
    const start=Math.max(0,left),end=Math.min(x.width-1,right);
-   if(start<=end)for(let column=start;column<=end;column++)mask[row*x.width+column]|=marks[i].kind==='paImage'?16:marks[i].kind==='planHighlight'?8:marks[i].kind==='notam1HeaderUnderline'?4:marks[i].kind==='notamUnderline'?2:1;
+   if(start<=end)for(let column=start;column<=end;column++)mask[row*x.width+column]|=(marks[i].kind==='paImage'||marks[i].kind==='discImage')?16:marks[i].kind==='planHighlight'?8:marks[i].kind==='notam1HeaderUnderline'?4:marks[i].kind==='notamUnderline'?2:1;
   }
   const oldPixels=new Uint32Array(x.data.buffer,x.data.byteOffset,x.data.byteLength/4),newPixels=new Uint32Array(y.data.buffer,y.data.byteOffset,y.data.byteLength/4);
   let paImageChanges=0;
@@ -132,7 +132,7 @@ async function verify(before,after,{document,edits=[],progress=()=>{},allowTextO
    if(masked&16){
     const original=[r,g,b],blue=[2,85,214];let low=0,high=1;
     for(let c=0;c<3;c++){const delta=blue[c]-original[c],actual=y.data[offset+c]-original[c];if(delta===0){if(Math.abs(actual)>6){low=1;high=0;}}else{const a=(actual-6)/delta,b=(actual+6)/delta;low=Math.max(low,Math.min(a,b));high=Math.min(high,Math.max(a,b));}}
-    if(low>high)fail('검증 실패: '+(index+1)+'페이지 한글 PA 색상 불일치.');
+    if(low>high)fail('검증 실패: '+(index+1)+'페이지 파란 이미지 색상 불일치.');
     if(Math.max(...original.map((v,c)=>Math.abs(v-y.data[offset+c])))>6)paImageChanges++;
    }
    if(headerUnderline||(allowTextOverlap&&underline)){
@@ -147,7 +147,7 @@ async function verify(before,after,{document,edits=[],progress=()=>{},allowTextO
    }
    if(underline&&!allowTextOverlap&&!(y.data[offset]<r&&y.data[offset+1]<=g&&y.data[offset+2]>=Math.min(b,214)-1&&y.data[offset+2]<=Math.max(b,214)+1&&y.data[offset+2]-y.data[offset]>b-r&&y.data[offset+2]-y.data[offset+1]>=b-g))fail('검증 실패: NOTAM 밑줄 색상 ('+[r,g,b]+' → '+Array.from(y.data.subarray(offset,offset+3))+').');
   }
-  if(marks.some(m=>m.kind==='paImage')&&!paImageChanges)fail('검증 실패: '+(index+1)+'페이지 한글 PA가 표시되지 않았습니다.');
+  if(marks.some(m=>m.kind==='paImage'||m.kind==='discImage')&&!paImageChanges)fail('검증 실패: '+(index+1)+'페이지 '+(marks.some(m=>m.kind==='discImage')?'DISC':'한글 PA')+'가 표시되지 않았습니다.');
   if(!cached){digest=digest||await pixelDigest(x);if(digest)snapshots.set(index,{text:oldText,width,height,digest})}
   a.cleanup();b.cleanup();progress(index+1,before.numPages);
  }
@@ -161,7 +161,7 @@ function recordPage(page,index,edits,view){
  };
  return {getHeight:()=>page.getHeight(),getWidth:()=>page.getWidth(),drawText(text,opts){
   const width=textWidth(opts.font,text,opts.size);add({text,x:opts.x,y:opts.y,rect:[opts.x-2,opts.y-opts.size*.3-2,opts.x+width+2,opts.y+opts.size+2]});page.drawText(text,opts);
- },drawPAImage(image,opts){const {x,y,width,height}=opts;add({kind:'paImage',rect:[x-2,y-2,x+width+2,y+height+2]});page.drawImage(image,opts);},drawLine(opts){const {start:a,end:b}=opts;add({rect:[Math.min(a.x,b.x)-2,Math.min(a.y,b.y)-2,Math.max(a.x,b.x)+2,Math.max(a.y,b.y)+2]});page.drawLine(opts)}};
+ },drawPAImage(image,opts,kind='paImage'){const {x,y,width,height}=opts;add({kind,rect:[x-2,y-2,x+width+2,y+height+2]});page.drawImage(image,opts);},drawLine(opts){const {start:a,end:b}=opts;add({rect:[Math.min(a.x,b.x)-2,Math.min(a.y,b.y)-2,Math.max(a.x,b.x)+2,Math.max(a.y,b.y)+2]});page.drawLine(opts)}};
 }
 const api={diagnose,normalizeWithModule,normalize,verify,recordPage,textWidth,whitespace};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.OFPSafety=api;
