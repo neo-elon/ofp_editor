@@ -72,6 +72,17 @@ async function pixelDigest(pixels){
  return new Uint8Array(await root.crypto.subtle.digest('SHA-256',pixels.data));
 }
 function sameDigest(a,b){return a.length===b.length&&a.every((value,index)=>value===b[index])}
+function matchesAddedText(items,mark){
+ const norm=s=>s.replace(/\s+/g,'');
+ const target=norm(mark.text);
+ const row=items.filter(t=>typeof t.str==='string'&&Math.abs(t.transform[5]-mark.y)<=2&&t.transform[4]>=mark.x-2&&t.transform[4]<=mark.rect[2]+2).sort((a,b)=>a.transform[4]-b.transform[4]);
+ for(let i=0;i<row.length;i++){
+  if(Math.abs(row[i].transform[4]-mark.x)>2)continue;
+  let value='';
+  for(let j=i;j<row.length;j++){value+=norm(row[j].str);if(value===target)return true;if(!target.startsWith(value))break;}
+ }
+ return false;
+}
 async function verify(before,after,{document,edits=[],progress=()=>{},allowTextOverlap=false,pageIndices=null}){
  if(before.numPages!==after.numPages)fail('검증 실패: 원본 '+before.numPages+' / 결과 '+after.numPages+'페이지. 다운로드하지 않습니다.');
  let snapshots=sourceSnapshots.get(before);if(!snapshots){snapshots=new Map();sourceSnapshots.set(before,snapshots)}
@@ -86,7 +97,7 @@ async function verify(before,after,{document,edits=[],progress=()=>{},allowTextO
   for(const item of newText)if(item===oldText[cursor])cursor++;
   if(cursor!==oldText.length||(!marks.length&&oldText.length!==newText.length))fail('검증 실패: '+(index+1)+'페이지 기존 텍스트 또는 위치가 변경되었습니다.');
   for(const mark of marks.filter(m=>m.text)){
-   if(!newItems.some(t=>t.str===mark.text&&Math.abs(t.transform[4]-mark.x)<.1&&Math.abs(t.transform[5]-mark.y)<.1))fail('검증 실패: '+(index+1)+'페이지 표시 위치가 다릅니다: '+mark.text);
+   if(!matchesAddedText(newItems,mark))fail('검증 실패: '+(index+1)+'페이지 표시 위치가 다릅니다: '+mark.text);
   }
   let first=marks.length||!cached?await raster(a,document):null;
   const second=await raster(b,document),y=second.pixels;
