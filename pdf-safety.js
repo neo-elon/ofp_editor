@@ -125,12 +125,9 @@ async function verify(before,after,{document,edits=[],progress=()=>{},allowTextO
    if(!masked&&Math.abs(x.data[offset+3]-y.data[offset+3])<=5&&[0,1,2].every(c=>Math.abs((255-(255-x.data[offset+c])*x.data[offset+3]/255)-(255-(255-y.data[offset+c])*y.data[offset+3]/255))<=5))continue;
    if(!masked)fail('검증 실패: '+(index+1)+'페이지의 허용된 표시 영역 밖 내용이 변경되었습니다 (픽셀 '+pixel%x.width+', '+Math.floor(pixel/x.width)+', RGB '+[r,g,b].join('/')+' → '+Array.from(y.data.subarray(offset,offset+3)).join('/')+', A '+x.data[offset+3]+' → '+y.data[offset+3]+', 표시 '+marks.length+'개). 다운로드하지 않습니다.');
    if(highlight){
-    const original=[r,g,b],target=[255,255,0];let channel=0;
-    for(let c=1;c<3;c++)if(Math.abs(target[c]-original[c])>Math.abs(target[channel]-original[channel]))channel=c;
-    const alpha=(y.data[offset+channel]-original[channel])/(target[channel]-original[channel]);
-    let low=0,high=.57;
-    for(let c=0;c<3;c++){const delta=target[c]-original[c],actual=y.data[offset+c]-original[c];if(delta===0){if(Math.abs(actual)>5){low=1;high=0;}}else{const a=(actual-5)/delta,b=(actual+5)/delta;low=Math.max(low,Math.min(a,b));high=Math.min(high,Math.max(a,b));}}
-    if(low>high)fail('검증 실패: '+(index+1)+'페이지 노란 하이라이트 색상 불일치 (픽셀 '+pixel%x.width+', '+Math.floor(pixel/x.width)+', RGB '+original.join('/')+' → '+Array.from(y.data.subarray(offset,offset+3)).join('/')+', alpha '+alpha.toFixed(3)+').');
+    // Multiply yellow at 55% opacity preserves black glyphs and red/green channels.
+    if(Math.abs(y.data[offset]-r)>5||Math.abs(y.data[offset+1]-g)>5||y.data[offset+2]>b+5||y.data[offset+2]<b*.45-5)
+     fail('검증 실패: '+(index+1)+'페이지 노란 하이라이트 색상 불일치.');
    }
    if(masked&16){
     const original=[r,g,b],blue=[2,85,214];let low=0,high=1;
