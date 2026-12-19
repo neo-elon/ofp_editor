@@ -30,7 +30,7 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.2</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.3</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -336,7 +336,7 @@ const PA_DOM_ROWS = `CJJ RKTU|청주 국제공항|CHEONGJU INTERNATIONAL AIRPORT
 CJU RKPC|제주 국제공항|JEJU INTERNATIONAL AIRPORT
 GMP RKSS|김포 국제공항|GIMPO INTERNATIONAL AIRPORT
 HIN RKPS|진주 사천 공항|SACHEON AIRPORT
-ICN RKSI|인천 국제공항|INCHEON INTERNATIONAL AIRPORT
+ICN RKSI|서울 인천 국제공항|SEOUL INCHEON INTERNATIONAL AIRPORT
 KPO RKTH|포항 공항|POHANG AIRPORT
 KUV RKJK|군산 공항|GUNSAN AIRPORT
 KWJ RKJJ|광주 공항|GWANGJU AIRPORT
@@ -383,7 +383,7 @@ function paKoreanImage(text,size,document){
  canvas.width=0;canvas.height=0;
  return result;
 }
-async function addWelcomePA(read,doc,editable,edits,cfp,font,lib,safety){
+async function addWelcomePA(read,doc,editable,edits,cfp,font,lib,safety,flightTime){
  const entry=PA_NAMES.get(cfp.dest.toUpperCase());
  if(!entry)return '목록에 없는 도착공항 ('+cfp.dest+')';
  const source=await read.getPage(1),[x0,y0,w,h]=source.view;
@@ -392,11 +392,11 @@ async function addWelcomePA(read,doc,editable,edits,cfp,font,lib,safety){
  const dateRow=rows.find(row=>/Generated\s+Date\s+Time/i.test(row.text));
  const titleRow=rows.find(row=>/Important\s+files/i.test(row.text));
  const left=titleRow?Math.min(...titleRow.items.map(item=>item.transform[4])):25;
- const title='Welcome PA Items';
+ const title='Welcome PA Items',timeLine='Flight Time : '+(flightTime||'N/A');
  const fits=rect=>rect[0]>=0&&rect[1]>=0&&rect[2]<=w&&rect[3]<=h&&clear(rect)&&!edits.some(m=>m.page===0&&m.rect[0]<rect[2]&&m.rect[2]>rect[0]&&m.rect[1]<rect[3]&&m.rect[3]>rect[1]);
  for(const size of [10,9,8]){
   const ko=paKoreanImage(entry.ko,size,document),enWidth=textWidth(font,entry.en,size),titleWidth=textWidth(font,title,size);
-  const width=Math.max(ko.width,enWidth,titleWidth),leading=size+5,blockHeight=ko.height+leading*2+2;
+  const width=Math.max(ko.width,enWidth,titleWidth,textWidth(font,timeLine,size)),leading=size+5,blockHeight=ko.height+leading*3+2;
   const preferred=dateRow?dateRow.y-20-2*leading:h-55-2*leading;
   const topCandidates=[preferred];for(let top=h-25;top>blockHeight+25;top-=8)topCandidates.push(top);
   for(const top of topCandidates){
@@ -407,7 +407,8 @@ async function addWelcomePA(read,doc,editable,edits,cfp,font,lib,safety){
     p.drawText(title,{x,y:top,size,font,color:lib.rgb(...BLUE)});
     p.drawPAImage(image,{x:x-ko.leftInset,y:koY,width:ko.width,height:ko.height});
     p.drawText(entry.en,{x,y:koY-leading,size,font,color:lib.rgb(...BLUE)});
-    return '';
+    p.drawText(timeLine,{x,y:koY-leading*2,size,font,color:lib.rgb(...BLUE)});
+    return flightTime?'':'CFP TRIP 비행시간 미확인';
    }
   }
  }
@@ -1322,7 +1323,17 @@ async function run(file){
   navigation=await notamLinks(read,texts);await layoutNotamUnderlines(read,navigation,document);addNotamLinks(doc,navigation,pageMap,lib,edits);
   });
   await feature("Welcome PA",async()=>{
-  paMissing=await addWelcomePA(read,doc,editable,edits,cfp,font,lib,safety);
+  const tripValues=new Set();
+  for(let i=cfpPage;i<flightEnd;i++){
+   for(const row of texts[i]||[]){
+    if(/^REFILE\s+FLT\s+PLAN\b/i.test(row))break;
+    const m=row.match(/^TRIP\s+\d+\s+(\d{2})\.([0-5]\d)\b/i);
+    if(m)tripValues.add(Number(m[1])+'+'+m[2]);
+   }
+   if(tripValues.size)break;
+  }
+  const flightTime=tripValues.size===1?[...tripValues][0]:null;
+  paMissing=await addWelcomePA(read,doc,editable,edits,cfp,font,lib,safety,flightTime);
   });
   if(paMissing)warnings.push('Welcome PA 미표시: '+paMissing);
   if(briefing.missing)warnings.push('기상/NOTAM 시간 미표시: '+briefing.missing+'개');
