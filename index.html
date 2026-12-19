@@ -30,7 +30,7 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.4</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.5</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -48,7 +48,7 @@ html,body{overscroll-behavior-y:none}
 </section><p class="note">PDF는 서버로 업로드되지 않고 이 기기의 브라우저에서 처리됩니다. 원본은 변경하지 않습니다. 현재 버전은 처음 접속할 때 인터넷 연결이 필요하며, 오프라인 캐시 기능은 아직 포함되지 않았습니다. 회사 보안 규정을 확인하세요.</p></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="pdf-safety.js?v=2026121904"></script>
+<script src="pdf-safety.js?v=2026121905"></script>
 <script>
 (function(){
 'use strict';
@@ -1207,14 +1207,15 @@ async function run(file){
    const checkpoint=await doc.save(saveOptions),count=edits.length;
    try{
     await fn();
-    const marks=edits.slice(count).filter(m=>m.text);
+    const marks=edits.slice(count);
     if(marks.length||label==='북마크'||label==='NOTAM 링크'){
      const candidate=await doc.save(saveOptions),task=openPDF(pdfjs,candidate);
      try{
       const checked=await task.promise;
-      for(const index of new Set(marks.map(m=>m.page))){
+      await safety.verify(originalRead,checked,{document,edits,allowTextOverlap:true,pageIndices:[...new Set(marks.map(m=>m.page))]});
+      for(const index of new Set(marks.filter(m=>m.text).map(m=>m.page))){
        const page=await checked.getPage(index+1),items=(await page.getTextContent()).items;
-       for(const mark of marks.filter(m=>m.page===index)){
+       for(const mark of marks.filter(m=>m.page===index&&m.text)){
         if(!items.some(t=>t.str===mark.text&&Math.abs(t.transform[4]-mark.x)<.1&&Math.abs(t.transform[5]-mark.y)<.1))throw new Error((index+1)+'페이지 표시 위치 검증 실패: '+mark.text);
        }
        page.cleanup();
@@ -1274,7 +1275,7 @@ async function run(file){
    const baseline=(size+2)*scale;ctx.fillText(text,2*scale,baseline);
    const image=await doc.embedPng(canvas.toDataURL('image/png'));
    const imageWidth=canvas.width/scale,imageHeight=canvas.height/scale;
-   (await editable(discPage)).drawPAImage(image,{x:x-2,y:y-(imageHeight-baseline/scale),width:imageWidth,height:imageHeight});
+   (await editable(discPage)).drawPAImage(image,{x:x-2,y:y-(imageHeight-baseline/scale),width:imageWidth,height:imageHeight},'discImage');
    canvas.width=0;canvas.height=0;
   }
   });
