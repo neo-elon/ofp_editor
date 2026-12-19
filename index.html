@@ -30,7 +30,7 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.1</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.2</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -434,7 +434,7 @@ async function discLayout(page,text,font){
  const matches=(await cachedRows(page)).filter(row=>/\bDISC\s+FUEL\s+(?:[\d,]+\s+(?:LBS?|KGS?)\s+)?DUE\s+TO\b/i.test(row.text));
  if(matches.length!==1)abort('DISC FUEL DUE TO 문구가 있는 줄을 확정하지 못했습니다. 임의 위치에 DISC를 표시하지 않습니다.');
  const row=matches[0],x=Math.max(...row.items.map(t=>t.transform[4]+t.width))+10;
- for(let size=10;size>=6;size-=.5)if(x+textWidth(font,text,size)+2<=page.view[2])return {x,y:row.y,size};
+ for(let size=10;size>=6;size-=.5)if(x+textWidth(font,text,size)+5<=page.view[2])return {x,y:row.y,size};
  abort('DISC FUEL DUE TO 줄 오른쪽에 DISC 값을 표시할 여백이 부족합니다.');
 }
 function turbWaypointTimes(texts,start,end,dest,origin){
@@ -1263,7 +1263,16 @@ async function run(file){
    const source=await read.getPage(discPage+1),text='DISC '+cfp.disc,position=await discLayout(source,text,font);
    const clear=await safety.whitespace(source,document),{x,y,size}=position;
    if(!clear([x-2,y-size*.3-2,x+textWidth(font,text,size)+2,y+size+2]))console.warn('DISC 표시 위치 겹침');
-   (await editable(discPage)).drawText(text,{...position,font,color:lib.rgb(...BLUE)});
+   // Keep the DISC annotation separate from the original PDF text extraction.
+   const scale=4,canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+   const width=textWidth(font,text,size)+4,height=size*1.5+4;
+   canvas.width=Math.ceil(width*scale);canvas.height=Math.ceil(height*scale);
+   ctx.font=size*scale+'px Helvetica, Arial, sans-serif';ctx.textBaseline='alphabetic';ctx.fillStyle='#0255D6';
+   const baseline=(size+2)*scale;ctx.fillText(text,2*scale,baseline);
+   const image=await doc.embedPng(canvas.toDataURL('image/png'));
+   const imageWidth=canvas.width/scale,imageHeight=canvas.height/scale;
+   (await editable(discPage)).drawPAImage(image,{x:x-2,y:y-(imageHeight-baseline/scale),width:imageWidth,height:imageHeight});
+   canvas.width=0;canvas.height=0;
   }
   });
   await feature("ETD/ETA",async()=>{
