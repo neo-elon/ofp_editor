@@ -75,6 +75,13 @@ function sameDigest(a,b){return a.length===b.length&&a.every((value,index)=>valu
 function matchesAddedText(items,mark){
  const norm=s=>s.replace(/\s+/g,'');
  const target=norm(mark.text);
+ // PDF.js may merge the annotation with adjacent original text in one item.
+ for(const t of items){
+  if(typeof t.str!=='string'||Math.abs(t.transform[5]-mark.y)>2)continue;
+  const x=t.transform[4],right=x+t.width;
+  if(x<=mark.x+2&&right>=mark.x-2&&right<=mark.rect[2]+3&&norm(t.str).endsWith(target))return true;
+ }
+
  const row=items.filter(t=>typeof t.str==='string'&&Math.abs(t.transform[5]-mark.y)<=2&&t.transform[4]>=mark.x-2&&t.transform[4]<=mark.rect[2]+2).sort((a,b)=>a.transform[4]-b.transform[4]);
  for(let i=0;i<row.length;i++){
   if(Math.abs(row[i].transform[4]-mark.x)>2)continue;
