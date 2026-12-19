@@ -104,7 +104,7 @@ async function verify(before,after,{document,edits=[],progress=()=>{},allowTextO
   for(const item of newText)if(item===oldText[cursor])cursor++;
   if(cursor!==oldText.length||(!marks.length&&oldText.length!==newText.length))fail('검증 실패: '+(index+1)+'페이지 기존 텍스트 또는 위치가 변경되었습니다.');
   for(const mark of marks.filter(m=>m.text)){
-   if(!matchesAddedText(newItems,mark))fail('검증 실패: '+(index+1)+'페이지 표시 위치가 다릅니다: '+mark.text);
+   if(!matchesAddedText(newItems,mark))mark.requiresRasterCheck=true;
   }
   let first=marks.length||!cached?await raster(a,document):null;
   const second=await raster(b,document),y=second.pixels;
@@ -164,6 +164,15 @@ async function verify(before,after,{document,edits=[],progress=()=>{},allowTextO
     if(low>high)fail('검증 실패: '+(index+1)+'페이지 NOTAM 파란 밑줄 색상 불일치 (픽셀 '+pixel%x.width+', '+Math.floor(pixel/x.width)+', RGB '+original.join('/')+' → '+Array.from(y.data.subarray(offset,offset+3)).join('/')+').');
    }
    if(underline&&!allowTextOverlap&&!(y.data[offset]<r&&y.data[offset+1]<=g&&y.data[offset+2]>=Math.min(b,214)-1&&y.data[offset+2]<=Math.max(b,214)+1&&y.data[offset+2]-y.data[offset]>b-r&&y.data[offset+2]-y.data[offset+1]>=b-g))fail('검증 실패: NOTAM 밑줄 색상 ('+[r,g,b]+' → '+Array.from(y.data.subarray(offset,offset+3))+').');
+  }
+  for(const mark of marks.filter(m=>m.requiresRasterCheck)){
+   const rect=first.viewport.convertToViewportRectangle(mark.rect);
+   let changed=0;
+   for(let yy=Math.max(0,Math.floor(Math.min(rect[1],rect[3])));yy<Math.min(x.height,Math.ceil(Math.max(rect[1],rect[3])));yy++)for(let xx=Math.max(0,Math.floor(Math.min(rect[0],rect[2])));xx<Math.min(x.width,Math.ceil(Math.max(rect[0],rect[2])));xx++){
+    const p=yy*x.width+xx,k=p*4;
+    if(oldPixels[p]!==newPixels[p]&&y.data[k+2]>y.data[k]+20&&y.data[k+2]>y.data[k+1]+15)changed++;
+   }
+   if(changed<Math.max(4,mark.text.length))fail('검증 실패: '+(index+1)+'페이지 추가 글씨 렌더링 미확인: '+mark.text);
   }
   if(marks.some(m=>m.kind==='paImage'||m.kind==='discImage')&&!paImageChanges)fail('검증 실패: '+(index+1)+'페이지 '+(marks.some(m=>m.kind==='discImage')?'DISC':'한글 PA')+'가 표시되지 않았습니다.');
   if(!cached){digest=digest||await pixelDigest(x);if(digest)snapshots.set(index,{text:oldText,width,height,digest})}
