@@ -30,7 +30,7 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.18</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.19</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -48,7 +48,7 @@ html,body{overscroll-behavior-y:none}
 </section><p class="note">PDF는 서버로 업로드되지 않고 이 기기의 브라우저에서 처리됩니다. 원본은 변경하지 않습니다. 현재 버전은 처음 접속할 때 인터넷 연결이 필요하며, 오프라인 캐시 기능은 아직 포함되지 않았습니다. 회사 보안 규정을 확인하세요.</p></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="pdf-safety.js?v=2026121918"></script>
+<script src="pdf-safety.js?v=2026121919"></script>
 <script>
 (function(){
 'use strict';
@@ -587,7 +587,7 @@ function briefingTimes(texts,start,end,cfp,atsLines=[]){
  return {airports,firs,firOrder,etd,arrival};
 }
 async function briefingLayout(read,texts,sections,times,font,safety){
- const placements=[];let missing=0;
+ const placements=[],missingDetails=[];let missing=0;
  const weather=sections['Weather Briefing'],notamStart=sections['Notam 1']??sections['Notam 2']??sections['Notam 3']??read.numPages;
  const end=sections.FlightInfo>notamStart?sections.FlightInfo:read.numPages;
  let firstFir=null;
@@ -631,6 +631,21 @@ async function briefingLayout(read,texts,sections,times,font,safety){
   if(!continuation&&!lines.some(line=>target(line)?.length))continue;
   const page=await read.getPage(i+1);if(page.rotate!==0)continue;
   const rows=(await cachedRows(page)),clear=await safety.whitespace(page,document),reserved=[];
+  function recordMissing(code,kind){missing++;missingDetails.push({page:i+1,code:code||'?',kind});}
+  // Preserve existing placements first. For dense pages or different browser
+  // font rasterization, try nearby right margins and compact line groups.
+  // Every candidate still requires clear original pixels and no added-text collision.
+  function flexibleBlock(variants,anchor,right,maxOffset=78){
+   const size=10,leading=13;
+   const offsets=[0,...Array.from({length:Math.floor(maxOffset/4)},(_,j)=>[(j+1)*-4,(j+1)*4]).flat()];
+   for(const offset of offsets)for(const inset of [8,4,12,18,24,30,36,42])for(const lines of variants){
+    const entries=lines.map((text,j)=>{const width=textWidth(font,text,size),x=page.view[2]-width-inset,y=anchor+offset-j*leading;return {text,x,y,size,rect:[x-1,y-size*.25-1,x+width+1,y+size*.78+1]};});
+    if(entries.some(({x,y,rect})=>(Math.abs(y-anchor)<2&&x<right+5)||rect[0]<page.view[0]||rect[1]<page.view[1]||rect[2]>page.view[2]||rect[3]>page.view[3]||!clear(rect)||reserved.some(r=>rect[0]<r[2]&&rect[2]>r[0]&&rect[1]<r[3]&&rect[3]>r[1])))continue;
+    for(const {rect,...entry} of entries){reserved.push(rect);placements.push({page:i,...entry});}
+    return true;
+   }
+   return false;
+  }
   function notamBlock(code,labels,anchor,right=0){
    const ordered=labels.map(label=>label.replace(/\s+\+\d+d\b/g,'')).sort((a,b)=>Number(/^EDTO\b/.test(a))-Number(/^EDTO\b/.test(b)));
    const primaryLines=ordered.length?ordered.flatMap(label=>{
@@ -664,7 +679,8 @@ async function briefingLayout(read,texts,sections,times,font,safety){
     if(!found)break;staged.push(found);top=found.y-leading;
    }
    if(staged.length===compact.length){for(const {rect,...entry} of staged){reserved.push(rect);placements.push({page:i,...entry});}return;}
-   missing++;
+   if(flexibleBlock(variants,anchor,right,isNotam3?78:196))return;
+   recordMissing(code,'NOTAM');
   }
   if(continuation&&!lines.some(line=>notamHeading(line)))notamBlock(continuation.heading.split(' : ').pop(),continuation.labels,page.view[3]-(page.view[3]-page.view[1])*.2);
   const displayedHeadings=new Set();
@@ -686,11 +702,16 @@ async function briefingLayout(read,texts,sections,times,font,safety){
      if((offset===0&&x<right+5)||rect[0]<page.view[0]||rect[1]<page.view[1]||rect[2]>page.view[2]||rect[3]>page.view[3]||!clear(rect)||reserved.some(r=>rect[0]<r[2]&&rect[2]>r[0]&&rect[1]<r[3]&&rect[3]>r[1]))continue;
      reserved.push(rect);placements.push({page:i,text,x,y:yy,size});previousY=yy;placed=true;break;
     }
-    if(!placed)missing++;
+    if(!placed){
+     const m=cleanLabel.match(/^(.*?)\s+(\d{4}(?:-\d{4})?Z)$/);
+     const compact=m?[code+' '+m[1],m[2]]:[code,cleanLabel];
+     if(flexibleBlock([[text],compact],y,right,66)){previousY=placements[placements.length-1].y;placed=true;}
+    }
+    if(!placed)recordMissing(code,'WX');
    }
   }
  }
- return {placements,missing};
+ return {placements,missing,missingDetails};
 }
 
 
@@ -1169,7 +1190,7 @@ function offerErrorReport(messages){
   const type=/검증|위치/.test(m)?'검증 실패':/여백/.test(m)?'표시 여백 부족':/미확인|미확정|인식|미표시/.test(m)?'인식 또는 표시 실패':'처리 오류';
   return label+': '+type+(page?' ('+page[1]+'페이지)':'');
  });
- const body='Version: 2026.12.19.18\nUTC: '+new Date().toISOString()+'\n'+[...new Set(safe)].join('\n');
+ const body='Version: 2026.12.19.19\nUTC: '+new Date().toISOString()+'\n'+[...new Set(safe)].join('\n');
  const link=document.createElement('a');link.textContent='GitHub 오류 보고 (운항정보 제외)';link.href='https://github.com/neo-elon/ofp_editor/issues/new?title='+encodeURIComponent('OFP Editor runtime error')+'&body='+encodeURIComponent(body);link.target='_blank';link.rel='noopener noreferrer';link.style.display='block';link.style.marginTop='12px';status.appendChild(link);
 }
 async function run(file){
@@ -1376,7 +1397,10 @@ async function run(file){
   paMissing=await addWelcomePA(read,doc,editable,edits,cfp,font,lib,safety,flightTime);
   });
   if(paMissing)warnings.push('Welcome PA 미표시: '+paMissing);
-  if(briefing.missing)warnings.push('기상/NOTAM 시간 미표시: '+briefing.missing+'개');
+  if(briefing.missing){
+   const details=(briefing.missingDetails||[]).map(d=>d.kind+' '+d.page+'페이지 '+d.code);
+   warnings.push('기상/NOTAM 시간: 미표시 '+briefing.missing+'개'+(details.length?' ('+details.slice(0,12).join(', ')+(details.length>12?', 외 '+(details.length-12)+'개':'')+')':''));
+  }
   if(turb.missing)warnings.push('TURB/CB 시간 미표시: '+turb.missing+'개');
   if(warnings.length)await addErrorNotice(read,doc,pageMap,edits,['OFP Editor - WARNING / 일부 기능 미적용',...warnings],lib,safety);
   pct(80);
