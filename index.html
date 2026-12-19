@@ -30,7 +30,7 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.13</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.14</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -1165,7 +1165,7 @@ function offerErrorReport(messages){
   const type=/검증|위치/.test(m)?'검증 실패':/여백/.test(m)?'표시 여백 부족':/미확인|미확정|인식|미표시/.test(m)?'인식 또는 표시 실패':'처리 오류';
   return label+': '+type+(page?' ('+page[1]+'페이지)':'');
  });
- const body='Version: 2026.12.19.13\nUTC: '+new Date().toISOString()+'\n'+[...new Set(safe)].join('\n');
+ const body='Version: 2026.12.19.14\nUTC: '+new Date().toISOString()+'\n'+[...new Set(safe)].join('\n');
  const link=document.createElement('a');link.textContent='GitHub 오류 보고 (운항정보 제외)';link.href='https://github.com/neo-elon/ofp_editor/issues/new?title='+encodeURIComponent('OFP Editor runtime error')+'&body='+encodeURIComponent(body);link.target='_blank';link.rel='noopener noreferrer';link.style.display='block';link.style.marginTop='12px';status.appendChild(link);
 }
 async function run(file){
@@ -1279,16 +1279,21 @@ async function run(file){
   }
   });
   await feature("DISC",async()=>{
-  if(cfp.disc){
    const candidates=Object.keys(texts).map(Number).filter(i=>texts[i].some(line=>/\bDISC\s+FUEL\s+(?:[\d,]+\s+(?:LBS?|KGS?)\s+)?DUE\s+TO\b/i.test(line)));
-   const primary=candidates.filter(i=>i>Math.max(atsPage,cfpPage)&&i<(sections['Weather Briefing']??flightInfo??read.numPages));
+   if(!candidates.length)return;
+   const primary=candidates.filter(i=>i>=cfpPage&&i<(sections['Weather Briefing']??flightInfo??read.numPages));
    const discPage=primary.length===1?primary[0]:primary.length===0&&candidates.length===1?candidates[0]:undefined;
    if(discPage===undefined)abort('DISC FUEL DUE TO 문구가 있는 페이지를 확정하지 못했습니다.');
-   const source=await read.getPage(discPage+1),text=(Number(cfp.disc)*100).toLocaleString('en-US')+' LBS',position=await discLayout(source,text,font);
-   const clear=await safety.whitespace(source,document),{x,y,size}=position;
-   if(!clear([x-2,y-size*.3-2,x+textWidth(font,text,size)+2,y+size+2]))console.warn('DISC 표시 위치 겹침');
+   const values=new Set();
+   if(cfp.disc!==undefined)values.add(Number(cfp.disc));
+   for(let i=cfpPage;i<Math.min(cfpPage+3,discPage+1);i++)for(const line of texts[i]||[]){
+    const m=line.match(/(?:^|\s)DISC\s+(\d{3,5})(?=\s|$)/i);
+    if(m)values.add(Number(m[1]));
+   }
+   if(values.size!==1)abort('CFP DISC 연료량을 확정하지 못했습니다.');
+   const text='DISC '+([...values][0]*100).toLocaleString('en-US')+' LBS';
+   const source=await read.getPage(discPage+1),position=await discLayout(source,text,font);
    (await editable(discPage)).drawText(text,{...position,font,color:lib.rgb(...BLUE)});
-  }
   });
   await feature("REFILE 연료 차이",async()=>{
    for(let i=cfpPage;i<flightEnd;i++){
