@@ -30,7 +30,7 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.6</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.7</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -708,7 +708,12 @@ function planHighlightFields(line){
  const alt=line.match(/^ALTERNATE\s*-\s*\d+\s+[A-Z]{4}\s+(\d{3})\s+\d{3}\s+\d{4}\s+\d{3}\s+[PM]\d{3}\s+\d{2}\.\d{2}\s+\d+\s*$/);
  if(alt&&Number(alt[1])>=100){const at=line.indexOf(alt[1],line.search(/[A-Z]{4}\s+\d{3}\s/)+4);fields.push([at,at+3]);}
  const fir=line.match(/^\s*\/\s*([A-Z]{4}\s+FIR)\b/i);
- if(fir){const at=fir[0].lastIndexOf(fir[1]);fields.push([at,at+fir[1].length]);}
+ if(fir){
+  const at=fir[0].lastIndexOf(fir[1]);fields.push([at,at+fir[1].length]);
+  const tail=line.slice(fir[0].length);
+  const name=tail.match(/^\s+\d{3}\s+([A-Z][A-Z'’-]*(?:\s+[A-Z][A-Z'’-]*)*?)(?=\s{2,}|\s*$)/i);
+  if(name){const start=fir[0].length+name[0].lastIndexOf(name[1]);fields.push([start,start+name[1].length]);}
+ }
  return fields;
 }
 async function addPlanHighlights(read,doc,pageMap,texts,start,end,lib,edits){
