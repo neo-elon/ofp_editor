@@ -30,7 +30,7 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.8</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.9</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -1286,6 +1286,30 @@ async function run(file){
    (await editable(discPage)).drawPAImage(image,{x:x-2,y:y-(imageHeight-baseline/scale),width:imageWidth,height:imageHeight},'discImage');
    canvas.width=0;canvas.height=0;
   }
+  });
+  await feature("REFILE 연료 차이",async()=>{
+   for(let i=cfpPage;i<flightEnd;i++){
+    if(!(texts[i]||[]).some(t=>/\bPLANNED\s+R\/?F\s+AT\s+REFILE\s+POINT\b/i.test(t)))continue;
+    const source=await read.getPage(i+1),rows=await cachedRows(source);
+    for(const row of rows){
+     const planned=row.text.match(/\bPLANNED\s+R\/?F\s+AT\s+REFILE\s+POINT\s+(\d{4,5})\b/i);
+     if(!planned)continue;
+     const candidates=rows.filter(r=>r.y>row.y&&r.y-row.y<180).flatMap(r=>Array.from(r.text.matchAll(/\bRQRD\s+(\d{4,5})\s+\d{2}\.[0-5]\d\b/gi),m=>({r,m})));
+     const destinationRows=rows.filter(r=>r.y>row.y&&r.y-row.y<220&&new RegExp('\\b[A-Z0-9]+\\s+TO\\s+'+cfp.dest+'\\s+\\d{4,5}\\s+\\d{2}\\.[0-5]\\d\\b','i').test(r.text));
+     if(destinationRows.length!==1)abort('REFILE 목적지 연료 표를 확정하지 못했습니다.');
+     const destRow=destinationRows[0],dm=destRow.text.match(new RegExp('\\b[A-Z0-9]+\\s+TO\\s+'+cfp.dest+'\\s+(\\d{4,5})\\s+\\d{2}\\.[0-5]\\d\\b','i'));
+     const di=dm.index+dm[0].indexOf(dm[1],dm[0].indexOf(cfp.dest)+4);
+     const dx=rowRect(destRow,di,di+dm[1].length)[0];
+     const matched=candidates.filter(({r,m})=>r.y<destRow.y&&Math.abs(rowRect(r,m.index+m[0].indexOf(m[1]),m.index+m[0].indexOf(m[1])+m[1].length)[0]-dx)<12);
+     if(matched.length!==1)abort('REFILE RQRD 연료를 확정하지 못했습니다.');
+     const diff=(Number(planned[1])-Number(matched[0].m[1]))*100;
+     const text=(diff>=0?'+':'-')+Math.abs(diff)+' LBS',size=10;
+     const x=rowRect(row,planned.index,planned.index+planned[0].length)[2]+6,y=row.y;
+     const clear=await safety.whitespace(source,document);
+     if(x+textWidth(font,text,size)+2>source.view[2]||!clear([x-2,y-size*.3-2,x+textWidth(font,text,size)+2,y+size+2]))abort('REFILE 연료 차이 표시 여백 부족');
+     (await editable(i)).drawText(text,{x,y,size,font,color:lib.rgb(...BLUE)});
+    }
+   }
   });
   await feature("ETD/ETA",async()=>{
   if(cfp.times&&sections['Weather Briefing']!==undefined){
