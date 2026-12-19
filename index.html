@@ -30,7 +30,7 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.3</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.4</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -48,7 +48,7 @@ html,body{overscroll-behavior-y:none}
 </section><p class="note">PDF는 서버로 업로드되지 않고 이 기기의 브라우저에서 처리됩니다. 원본은 변경하지 않습니다. 현재 버전은 처음 접속할 때 인터넷 연결이 필요하며, 오프라인 캐시 기능은 아직 포함되지 않았습니다. 회사 보안 규정을 확인하세요.</p></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="pdf-safety.js?v=2026121901"></script>
+<script src="pdf-safety.js?v=2026121904"></script>
 <script>
 (function(){
 'use strict';
@@ -707,6 +707,8 @@ function planHighlightFields(line){
  }
  const alt=line.match(/^ALTERNATE\s*-\s*\d+\s+[A-Z]{4}\s+(\d{3})\s+\d{3}\s+\d{4}\s+\d{3}\s+[PM]\d{3}\s+\d{2}\.\d{2}\s+\d+\s*$/);
  if(alt&&Number(alt[1])>=100){const at=line.indexOf(alt[1],line.search(/[A-Z]{4}\s+\d{3}\s/)+4);fields.push([at,at+3]);}
+ const fir=line.match(/^\s*\/\s*([A-Z]{4}\s+FIR)\b/i);
+ if(fir){const at=fir[0].lastIndexOf(fir[1]);fields.push([at,at+fir[1].length]);}
  return fields;
 }
 async function addPlanHighlights(read,doc,pageMap,texts,start,end,lib,edits){
@@ -722,7 +724,7 @@ async function addPlanHighlights(read,doc,pageMap,texts,start,end,lib,edits){
    const [left,bottom,right,top]=rowRect(row,a,b),rect=[left,bottom,right,top];
    if(!rect.every(Number.isFinite)||left<0||bottom<0||right>page.getWidth()||top>page.getHeight())abort('MSA/SR 하이라이트 위치 오류');
    let pieces=[rect];for(const previous of painted)pieces=pieces.flatMap(piece=>subtract(piece,previous));
-   for(const [l,d,r,t] of pieces){page.drawRectangle({x:l,y:d,width:r-l,height:t-d,color:lib.rgb(1,1,0),opacity:.55,borderWidth:0});edits.push({page:i,kind:'planHighlight',rect:[l-1,d-1,r+1,t+1]});}
+   for(const [l,d,r,t] of pieces){page.drawRectangle({x:l,y:d,width:r-l,height:t-d,color:lib.rgb(1,1,0),opacity:.55,blendMode:lib.BlendMode.Multiply,borderWidth:0});edits.push({page:i,kind:'planHighlight',rect:[l-1,d-1,r+1,t+1]});}
    painted.push(rect);count++;
   }
  }
