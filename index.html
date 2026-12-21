@@ -30,7 +30,7 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.19.20</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.21.1</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -48,7 +48,7 @@ html,body{overscroll-behavior-y:none}
 </section><p class="note">PDF는 서버로 업로드되지 않고 이 기기의 브라우저에서 처리됩니다. 원본은 변경하지 않습니다. 현재 버전은 처음 접속할 때 인터넷 연결이 필요하며, 오프라인 캐시 기능은 아직 포함되지 않았습니다. 회사 보안 규정을 확인하세요.</p></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="pdf-safety.js?v=2026121920"></script>
+<script src="pdf-safety.js?v=2026122101"></script>
 <script>
 (function(){
 'use strict';
@@ -433,9 +433,16 @@ async function paxLayout(page,font){
 }
 async function discLayout(page,text,font){
  const matches=(await cachedRows(page)).filter(row=>/\bDISC\s+FUEL\s+(?:[\d,]+\s+(?:LBS?|KGS?)\s+)?DUE\s+TO\b/i.test(row.text));
- if(matches.length!==1)abort('DISC FUEL DUE TO 문구가 있는 줄을 확정하지 못했습니다. 임의 위치에 DISC를 표시하지 않습니다.');
- const row=matches[0],x=Math.max(...row.items.map(t=>t.transform[4]+t.width))+10;
- for(let size=10;size>=6;size-=.5)if(x+textWidth(font,text,size)+5<=page.view[2])return {x,y:row.y,size};
+ if(!matches.length)abort('DISC FUEL DUE TO 문구가 있는 줄을 확정하지 못했습니다. 임의 위치에 DISC를 표시하지 않습니다.');
+ if(matches.length>1){
+  const values=matches.map(row=>row.text.match(/\bDISC\s+FUEL\s+([\d,]+)\s+LBS?\s+DUE\s+TO\b/i));
+  const total=Number(text.match(/^DISC\s+([\d,]+)\s+LBS$/)?.[1].replace(/,/g,''));
+  const adjacent=matches.every((row,i)=>i===0||matches[i-1].y-row.y<=28);
+  if(!adjacent||values.some(v=>!v)||values.reduce((sum,v)=>sum+Number(v[1].replace(/,/g,'')),0)!==total)abort('복수 DISC 사유의 합계와 CFP 총량을 확인하지 못했습니다.');
+  text=text.replace(/^DISC /,'DISC TOTAL ');
+ }
+ const row=matches[matches.length-1],x=Math.max(...row.items.map(t=>t.transform[4]+t.width))+10;
+ for(let size=10;size>=6;size-=.5)if(x+textWidth(font,text,size)+5<=page.view[2])return {text,x,y:row.y,size};
  abort('DISC FUEL DUE TO 줄 오른쪽에 DISC 값을 표시할 여백이 부족합니다.');
 }
 function turbWaypointTimes(texts,start,end,dest,origin){
@@ -1136,26 +1143,43 @@ async function atsGuideLayout(page,lines,font,safety){
  }
  return [];
 }
-// A dispatch note can mention the submitted FPL even when it is absent.
-function hasSubmittedATSMarker(lines){
- return lines.some(line=>/^\s*\*?\s*COPY\s+OF\s+ATS\s+FPL\s*,?\s+SUBMITTED\s+AT\s+\d{4}Z\b/i.test(line));
+// Prefer the submitted-copy marker below the FPL, not a dispatch-note mention.
+function isSubmittedATSMarker(line){
+ return /^\s*\*?\s*COPY\s+OF\s+ATS\s+(?:FPL|FLIGHT\s+PLAN)\b/i.test(line);
+}
+function hasSubmittedATSMarker(lines){return lines.some(isSubmittedATSMarker)}
+function standaloneATSHeader(lines,headerIndex){
+ const prefix=lines.slice(0,headerIndex);
+ // Some submitted copies have only a timestamp instead of a COPY OF footer.
+ const stamp=/^(?:\d{4}\s+[A-Z]{3}\s+\d{1,2}|\d{1,2}\s+[A-Z]{3}\s+\d{2,4})\s+\d{2}:\d{2}(?::\d{2})?(?:\s*(?:UTC|Z))?$/i;
+ const allowed=line=>stamp.test(line)||isSubmittedATSMarker(line)||/^ATS\s+FLIGHT\s+PLAN$/i.test(line);
+ return prefix.length<=3&&prefix.every(allowed);
 }
 function findATS(texts,cfp,flightInfo){
  const candidates=[];
  for(const [index,lines] of Object.entries(texts)){
-  const page=Number(index),header=lines.find(s=>/^\(FPL-[A-Z0-9]+-IS/.test(s));
-  if(!header||header.match(/^\(FPL-([A-Z0-9]+)-IS/)[1]!==cfp.flight)continue;
+  const page=Number(index),headerIndex=lines.findIndex(s=>/^\(FPL-[A-Z0-9]+-IS/.test(s));
+  if(headerIndex<0||lines[headerIndex].match(/^\(FPL-([A-Z0-9]+)-IS/)[1]!==cfp.flight)continue;
   if(flightInfo!==undefined&&page>=flightInfo)continue;
   try{parseATS(lines,cfp.dest)}catch(e){continue}
-  const routeStart=lines.findIndex(line=>/^-(?:[NK]\d{4}|M\d{3})(?:[FA]\d{3}|[SM]\d{4})\b/.test(line));
-  const departure=lines.slice(lines.indexOf(header)+1,routeStart).map(line=>line.match(/^-([A-Z]{4})(\d{4})\b/)).find(Boolean);
-  // The destination also starts with -ICAOhhmm: only read departure before Item 15.
+  const routeStart=lines.findIndex((line,i)=>i>headerIndex&&/^-(?:[NK]\d{4}|M\d{3})(?:[FA]\d{3}|[SM]\d{4})\b/.test(line));
+  if(routeStart<0)continue;
+  const departure=lines.slice(headerIndex+1,routeStart).map(line=>line.match(/^-([A-Z]{4})(\d{4})\b/)).find(Boolean);
   if(!departure||departure[1]!==cfp.origin)continue;
-  candidates.push({page,submitted:hasSubmittedATSMarker(lines),standalone:lines[0]===header});
+  const destIndex=lines.findIndex((line,i)=>i>routeStart&&new RegExp('^-'+cfp.dest+'\\d{4}\\b').test(line));
+  if(destIndex<0)continue;
+  const closeIndex=lines.findIndex((line,i)=>i>destIndex&&/\)\s*$/.test(line));
+  const footer=closeIndex>=0&&lines.some((line,i)=>i>closeIndex&&isSubmittedATSMarker(line));
+  const marker=hasSubmittedATSMarker(lines);
+  const standalone=closeIndex>=0&&standaloneATSHeader(lines,headerIndex);
+  // A footer after the actual ATS body is stronger than a marker elsewhere.
+  const priority=footer?3:marker?2:standalone?1:0;
+  if(priority)candidates.push({page,priority});
  }
- const submitted=candidates.filter(c=>c.submitted),standalone=candidates.filter(c=>c.standalone);
- const selected=submitted;
- if(selected.length!==1)abort(selected.length?'ATS FLIGHT PLAN 후보가 여러 개여서 수정 위치를 확정하지 못했습니다. 후보 페이지: '+selected.map(item=>item.page+1).join(', ')+'. 원본 PDF에서 제출용 ATS 페이지를 확인해야 합니다.':'CFP 편명·출발지·목적지에 맞는 ATS FLIGHT PLAN 페이지를 찾지 못했습니다.');
+ if(!candidates.length)return -1;
+ const best=Math.max(...candidates.map(c=>c.priority));
+ const selected=candidates.filter(c=>c.priority===best);
+ if(selected.length!==1)abort('ATS FLIGHT PLAN 후보가 여러 개여서 수정 위치를 확정하지 못했습니다. 후보 페이지: '+selected.map(item=>item.page+1).join(', ')+'. 원본 PDF에서 제출용 ATS 페이지를 확인해야 합니다.');
  return selected[0].page;
 }
 function openPDF(pdfjs,bytes){return pdfjs.getDocument({data:new Uint8Array(bytes).slice(),isEvalSupported:false,cMapUrl:'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',cMapPacked:true,standardFontDataUrl:'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/'})}
@@ -1190,7 +1214,7 @@ function offerErrorReport(messages){
   const type=/검증|위치/.test(m)?'검증 실패':/여백/.test(m)?'표시 여백 부족':/미확인|미확정|인식|미표시/.test(m)?'인식 또는 표시 실패':'처리 오류';
   return label+': '+type+(page?' ('+page[1]+'페이지)':'');
  });
- const body='Version: 2026.12.19.20\nUTC: '+new Date().toISOString()+'\n'+[...new Set(safe)].join('\n');
+ const body='Version: 2026.12.21.1\nUTC: '+new Date().toISOString()+'\n'+[...new Set(safe)].join('\n');
  const link=document.createElement('a');link.textContent='GitHub 오류 보고 (운항정보 제외)';link.href='https://github.com/neo-elon/ofp_editor/issues/new?title='+encodeURIComponent('OFP Editor runtime error')+'&body='+encodeURIComponent(body);link.target='_blank';link.rel='noopener noreferrer';link.style.display='block';link.style.marginTop='12px';status.appendChild(link);
 }
 async function run(file){
@@ -1232,8 +1256,8 @@ async function run(file){
   }
   const {page:cfpPage,cfp}=findCFP(texts,outline.FlightPlan);sections.FlightPlan=cfpPage;
   if(flightInfo===undefined)for(let i=cfpPage+16;i<read.numPages;i++)if(/CFP\s+PLAN\s+\d+/i.test(texts[i].join('\n'))){flightInfo=i;break}
-  const warnings=[];const atsAbsent=!Object.values(texts).some(hasSubmittedATSMarker);
-  if(!atsAbsent)try{atsPage=findATS(texts,cfp,flightInfo)}catch(e){warnings.push('ATS: '+e.message)}
+  const warnings=[];let atsAbsent=false;
+  try{atsPage=findATS(texts,cfp,flightInfo);atsAbsent=atsPage<0;if(atsAbsent&&Object.values(texts).some(hasSubmittedATSMarker)){atsAbsent=false;warnings.push('ATS: 제출용 표기는 있으나 CFP 편명·출발지·목적지에 맞는 ATS FLIGHT PLAN 페이지를 찾지 못했습니다.')}}catch(e){warnings.push('ATS: '+e.message)}
   // Only inspect the primary CFP, excluding later FlightInfo copies and fuel summary rows.
   const flightEnd=atsPage>cfpPage?atsPage:flightInfo??read.numPages;
   for(let i=cfpPage;i<flightEnd;i++)for(const title of flightPlanSections(texts[i]))if(sections[title]===undefined)sections[title]=i;
@@ -1310,8 +1334,8 @@ async function run(file){
    }
    if(values.size!==1)abort('CFP DISC 연료량을 확정하지 못했습니다.');
    const text='DISC '+([...values][0]*100).toLocaleString('en-US')+' LBS';
-   const source=await read.getPage(discPage+1),position=await discLayout(source,text,font);
-   (await editable(discPage)).drawText(text,{...position,font,color:lib.rgb(...BLUE)});
+   const source=await read.getPage(discPage+1),{text:label,...position}=await discLayout(source,text,font);
+   (await editable(discPage)).drawText(label,{...position,font,color:lib.rgb(...BLUE)});
   });
   await feature("REFILE 연료 차이",async()=>{
    for(let i=cfpPage;i<flightEnd;i++){
