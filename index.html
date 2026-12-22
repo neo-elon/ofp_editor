@@ -30,14 +30,14 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.21.1</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.23.1</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
 <div class="progress" id="progress"><div id="bar"></div></div><div id="status" aria-live="polite">CFP/ATS Route 비교 · 표시 추가 · 북마크 생성 · 자동 파일명 저장</div>
 <section class="features" aria-labelledby="features-title"><h2 id="features-title">주요 기능</h2>
 <ul>
-<li>CFP/ATS Route를 비교해 일치하면 (Checked)를 표시하고, 불일치 구간은 빨간 밑줄로 표시합니다.</li>
+<li>CFP/ATS Route를 비교해 일치하면 (Checked)를 표시하고, 불일치 구간은 빨간 밑줄로 표시합니다. 기번(REG) 불일치도 경고합니다.</li>
 <li>CFP Route, DISC, ETD/ETA, EDTO Entry/Exit, TURB/CB 구간 시간, 승객 인원 합계 등 필요한 표시를 PDF에 추가합니다.</li>
 <li>MSA 10,000ft 이상 및 SR 05 이상을 노란색으로 표시하고, 기상/NOTAM에 공항 및 FIR 예정 시간을 추가합니다.</li>
 <li>Welcome PA 대상 공항은 첫 장에 도착공항 명칭을 한글과 영문으로 표시합니다.</li>
@@ -48,7 +48,7 @@ html,body{overscroll-behavior-y:none}
 </section><p class="note">PDF는 서버로 업로드되지 않고 이 기기의 브라우저에서 처리됩니다. 원본은 변경하지 않습니다. 현재 버전은 처음 접속할 때 인터넷 연결이 필요하며, 오프라인 캐시 기능은 아직 포함되지 않았습니다. 회사 보안 규정을 확인하세요.</p></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="pdf-safety.js?v=2026122101"></script>
+<script src="pdf-safety.js?v=2026122301"></script>
 <script>
 (function(){
 'use strict';
@@ -117,6 +117,35 @@ function parseRouteCode(lines){
  const row=lines[header+1]||'';
  const match=row.match(/\b[A-Z]{2}\s*-\s*[A-Z]{2}\s+([A-Z0-9][A-Z0-9-]{0,15})\s+[A-Z]\s+BRK\b/i);
  return match?match[1].toUpperCase():'';
+}
+// Registration comparison uses only the main CFP REG.MK field and the
+// selected submitted ATS Item 18 REG/, never a dispatch-note or embedded FPL.
+function registrationKey(value){
+ const key=String(value||'').toUpperCase().replace(/[\s-]/g,'');
+ if(!/^[A-Z][A-Z0-9]{2,9}$/.test(key)||(/^HL/.test(key)&&!/^HL\d{4}$/.test(key)))return null;
+ return key;
+}
+function cfpRegistration(lines){
+ const header=lines.findIndex(line=>/\bA\s*\/\s*C\s+REG\s*\.?\s*MK\b/i.test(line));
+ if(header<0)return null;
+ const row=lines[header+1]||'';
+ const m=row.match(/^\s*[A-Z0-9]{2,5}\s+(HL\s*-?\s*\d{4})(?=\s|$)/i);
+ return registrationKey(m?.[1]);
+}
+function atsRegistration(lines,dest){
+ const header=lines.findIndex(line=>/^\(FPL-/i.test(line));
+ if(header<0)return null;
+ const destination=lines.findIndex((line,i)=>i>header&&new RegExp('^-'+dest+'\\d{4}\\b','i').test(line));
+ if(destination<0)return null;
+ const end=lines.findIndex((line,i)=>i>destination&&(/^\s*-?E\//i.test(line)||/\)\s*$/.test(line)||isSubmittedATSMarker(line)));
+ const item18=lines.slice(destination+1,end<0?lines.length:end).join(' ');
+ const matches=[...item18.matchAll(/(?:^|\s)REG\s*\/\s*(HL\s*-?\s*\d{4}|[A-Z][A-Z0-9-]{2,9})(?=\s|$)/gi)];
+ const values=[...new Set(matches.map(m=>registrationKey(m[1])).filter(Boolean))];
+ return matches.length===(item18.match(/(?:^|\s)REG\s*\//gi)||[]).length&&matches.length&&values.length===1&&matches.every(m=>registrationKey(m[1])===values[0])?values[0]:null;
+}
+function compareRegistration(cfpLines,atsLines,dest){
+ const cfp=cfpRegistration(cfpLines),ats=atsRegistration(atsLines,dest);
+ return {cfp,ats,state:!cfp||!ats?'unknown':cfp===ats?'match':'mismatch'};
 }
 function parseCFP(lines){
  const t=lines.join('\n'),plan=(t.match(/CFP\s+PLAN\s+(\d+)/i)||[])[1];
@@ -1207,14 +1236,14 @@ function downloadOFP(output,name){const url=URL.createObjectURL(new Blob([output
 function offerErrorReport(messages){
  const errors=messages.filter(m=>m&&m!=='Route : 미확인 (ATS FLIGHT PLAN 없음)');
  if(!errors.length)return;
- const labels=['Route','ATS','ATS 장비 코드','승객 합계','DISC','REFILE 연료 차이','ETD/ETA','EDTO','TURB/CB','기상/NOTAM 시간','MSA/SR','북마크','NOTAM 링크','Welcome PA'];
+ const labels=['기번','Route','ATS','ATS 장비 코드','승객 합계','DISC','REFILE 연료 차이','ETD/ETA','EDTO','TURB/CB','기상/NOTAM 시간','MSA/SR','북마크','NOTAM 링크','Welcome PA'];
  const safe=errors.map(m=>{
   const label=labels.find(k=>m.startsWith(k+':'))||'PDF 처리';
   const page=m.match(/(\d{1,4})페이지/);
-  const type=/검증|위치/.test(m)?'검증 실패':/여백/.test(m)?'표시 여백 부족':/미확인|미확정|인식|미표시/.test(m)?'인식 또는 표시 실패':'처리 오류';
+  const type=/불일치/.test(m)?'불일치':/검증|위치/.test(m)?'검증 실패':/여백/.test(m)?'표시 여백 부족':/미확인|미확정|인식|미표시/.test(m)?'인식 또는 표시 실패':'처리 오류';
   return label+': '+type+(page?' ('+page[1]+'페이지)':'');
  });
- const body='Version: 2026.12.21.1\nUTC: '+new Date().toISOString()+'\n'+[...new Set(safe)].join('\n');
+ const body='Version: 2026.12.23.1\nUTC: '+new Date().toISOString()+'\n'+[...new Set(safe)].join('\n');
  const link=document.createElement('a');link.textContent='GitHub 오류 보고 (운항정보 제외)';link.href='https://github.com/neo-elon/ofp_editor/issues/new?title='+encodeURIComponent('OFP Editor runtime error')+'&body='+encodeURIComponent(body);link.target='_blank';link.rel='noopener noreferrer';link.style.display='block';link.style.marginTop='12px';status.appendChild(link);
 }
 async function run(file){
@@ -1258,6 +1287,9 @@ async function run(file){
   if(flightInfo===undefined)for(let i=cfpPage+16;i<read.numPages;i++)if(/CFP\s+PLAN\s+\d+/i.test(texts[i].join('\n'))){flightInfo=i;break}
   const warnings=[];let atsAbsent=false;
   try{atsPage=findATS(texts,cfp,flightInfo);atsAbsent=atsPage<0;if(atsAbsent&&Object.values(texts).some(hasSubmittedATSMarker)){atsAbsent=false;warnings.push('ATS: 제출용 표기는 있으나 CFP 편명·출발지·목적지에 맞는 ATS FLIGHT PLAN 페이지를 찾지 못했습니다.')}}catch(e){warnings.push('ATS: '+e.message)}
+  const reg=atsPage>=0?compareRegistration(texts[cfpPage],texts[atsPage],cfp.dest):{cfp:cfpRegistration(texts[cfpPage]),ats:null,state:'unavailable'};
+  if(reg.state==='mismatch')warnings.unshift('기번: 불일치 — CFP '+reg.cfp+' ('+(cfpPage+1)+'페이지) / ATS '+reg.ats+' ('+(atsPage+1)+'페이지)');
+  else if(reg.state==='unknown')warnings.unshift('기번: 미확인 — CFP '+(reg.cfp||'인식 불가')+' / ATS '+(reg.ats||'인식 불가'));
   // Only inspect the primary CFP, excluding later FlightInfo copies and fuel summary rows.
   const flightEnd=atsPage>cfpPage?atsPage:flightInfo??read.numPages;
   for(let i=cfpPage;i<flightEnd;i++)for(const title of flightPlanSections(texts[i]))if(sections[title]===undefined)sections[title]=i;
@@ -1426,7 +1458,14 @@ async function run(file){
    warnings.push('기상/NOTAM 시간: 미표시 '+briefing.missing+'개'+(details.length?' ('+details.slice(0,12).join(', ')+(details.length>12?', 외 '+(details.length-12)+'개':'')+')':''));
   }
   if(turb.missing)warnings.push('TURB/CB 시간 미표시: '+turb.missing+'개');
-  if(warnings.length)await addErrorNotice(read,doc,pageMap,edits,['OFP Editor - WARNING / 일부 기능 미적용',...warnings],lib,safety);
+  // Use ASCII for REG warnings in the PDF so they remain legible even on
+  // devices lacking a Korean canvas font; the web status remains Korean.
+  if(warnings.length){
+   const pdfWarnings=warnings.map(w=>!w.startsWith('기번:')?w:reg.state==='mismatch'?
+    'REG MISMATCH: CFP '+reg.cfp+' (p.'+(cfpPage+1)+') / ATS '+reg.ats+' (p.'+(atsPage+1)+')':
+    'REG UNCONFIRMED: CFP '+(reg.cfp||'N/A')+' / ATS '+(reg.ats||'N/A'));
+   await addErrorNotice(read,doc,pageMap,edits,['OFP Editor - WARNING / CHECK REQUIRED',...pdfWarnings],lib,safety);
+  }
   pct(80);
   const output=await safety.savePDF(doc,lib,saveOptions),name=cfp.plan+' '+cfp.flight+' '+cfp.origin+'-'+cfp.dest+(cfp.routeCode?' '+cfp.routeCode:'')+' '+cfp.date+'.pdf';
   const outputTask=openPDF(pdfjs,output);tasks.push(outputTask);const outputRead=await outputTask.promise;
@@ -1439,6 +1478,8 @@ async function run(file){
   function statusLine(value,error=false){const line=document.createElement('div');line.textContent=value;line.style.color=error?'#ba2c23':'#137243';status.appendChild(line);}
   statusLine('완료: '+name);
   statusLine('Route : '+(!routeOK?(atsAbsent?'미확인 (ATS FLIGHT PLAN 없음)':'미확인'):result.match?'일치 — (Checked) 추가':'불일치 — 빨간 밑줄 표시'),!atsAbsent&&(!routeOK||!result.match));
+  if(reg.state==='match')statusLine('기번: 일치 — '+reg.cfp);
+  else if(reg.state==='unavailable')statusLine('기번: 미확인 (ATS FLIGHT PLAN '+(atsAbsent?'없음':'미확정')+')',!atsAbsent);
   statusLine('MSA/SR 하이라이트: '+highlightCount+'개',warnings.some(w=>w.startsWith('MSA/SR:')));
   statusLine('북마크: '+allBookmarks.length+'개',warnings.some(w=>w.startsWith('북마크:')));
   statusLine('페이지 검증: '+originalRead.numPages+' → '+outputRead.numPages+(normalized?' (QPDF 정상화)':''));
