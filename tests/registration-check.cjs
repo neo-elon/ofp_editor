@@ -15,4 +15,10 @@ assert.equal(check(cfp,ats.map(x=>x.replace('REG/HL2000','REG/HL1000 REG/'))).st
 assert.equal(check(cfp,ats.filter(x=>!x.includes('REG/'))).state,'unknown');
 assert.equal(check(['DISPATCH NOTE HL2000'],ats).state,'unknown');
 assert.equal(check(cfp,[...ats,'REG/HL1000']).state,'mismatch');
+const closing=ats.slice(0,6).concat('DOF/261223 REG/HL1000)','REG/HL2000');
+assert.equal(check(cfp,closing).state,'match');
+assert.equal(check(cfp,closing.map(x=>x.replace('HL1000)','HL2000)'))).state,'mismatch');
+assert.equal(check(cfp,ats.slice(0,5).concat('-REG/HL1000)')).state,'match');
+assert.equal(check(cfp,ats.slice(0,6).concat('DOF/261223)','REG/HL1000')).state,'unknown');
+assert.equal(check(cfp,ats.slice(0,6).concat('RMK/NOTE (TEXT) REG/HL1000)')).state,'match');
 console.log('Registration comparison regression passed');

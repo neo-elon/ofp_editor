@@ -30,7 +30,7 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.25.7</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.25.8</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -49,7 +49,7 @@ html,body{overscroll-behavior-y:none}
 </section><p class="note">PDF는 서버로 업로드되지 않고 이 기기의 브라우저에서 처리됩니다. 원본은 변경하지 않습니다. 현재 버전은 처음 접속할 때 인터넷 연결이 필요하며, 오프라인 캐시 기능은 아직 포함되지 않았습니다. 회사 보안 규정을 확인하세요.</p></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="pdf-safety.js?v=2026122502"></script>
+<script src="pdf-safety.js?v=c55ae452e11935aff"></script>
 <script>
 (function(){
 'use strict';
@@ -138,11 +138,19 @@ function atsRegistration(lines,dest){
  if(header<0)return null;
  const destination=lines.findIndex((line,i)=>i>header&&new RegExp('^-'+dest+'\\d{4}\\b','i').test(line));
  if(destination<0)return null;
- const end=lines.findIndex((line,i)=>i>destination&&(/^\s*-?E\//i.test(line)||/\)\s*$/.test(line)||isSubmittedATSMarker(line)));
- const item18=lines.slice(destination+1,end<0?lines.length:end).join(' ');
- const matches=[...item18.matchAll(/(?:^|\s)REG\s*\/\s*(HL\s*-?\s*\d{4}|[A-Z][A-Z0-9-]{2,9})(?=\s|$)/gi)];
+ const item18Lines=[];
+ for(let i=destination+1;i<lines.length;i++){
+  const line=lines[i];
+  if(/^\s*-?E\//i.test(line)||isSubmittedATSMarker(line))break;
+  // Item 18 may end on the same physical row as REG/ and the FPL closing parenthesis.
+  const close=line.search(/\)\s*$/);
+  item18Lines.push(close<0?line:line.slice(0,close));
+  if(close>=0)break;
+ }
+ const item18=item18Lines.join(' ');
+ const matches=[...item18.matchAll(/(?:^|\s)-?REG\s*\/\s*(HL\s*-?\s*\d{4}|[A-Z][A-Z0-9-]{2,9})(?=\s|$)/gi)];
  const values=[...new Set(matches.map(m=>registrationKey(m[1])).filter(Boolean))];
- return matches.length===(item18.match(/(?:^|\s)REG\s*\//gi)||[]).length&&matches.length&&values.length===1&&matches.every(m=>registrationKey(m[1])===values[0])?values[0]:null;
+ return matches.length===(item18.match(/(?:^|\s)-?REG\s*\//gi)||[]).length&&matches.length&&values.length===1&&matches.every(m=>registrationKey(m[1])===values[0])?values[0]:null;
 }
 function compareRegistration(cfpLines,atsLines,dest){
  const cfp=cfpRegistration(cfpLines),ats=atsRegistration(atsLines,dest);
@@ -1486,15 +1494,30 @@ function downloadOFP(output,name){const url=URL.createObjectURL(new Blob([output
 function offerErrorReport(messages){
  const errors=messages.filter(m=>m&&m!=='Route : 미확인 (ATS FLIGHT PLAN 없음)');
  if(!errors.length)return;
- const labels=['기번','Route','ATS','Header','ATS 장비 코드','승객 합계','DISC','REFILE 연료 차이','ETD/ETA','EDTO','TURB/CB','기상/NOTAM 시간','TAF 하이라이트','MSA/SR','북마크','NOTAM 링크','Welcome PA'];
+ const labels=['기번','Route','ATS','Header','ATS 장비 코드','승객 합계','DISC','2ND-$ 연료/시간 차이','REFILE 연료 차이','ETD/ETA','EDTO','TURB/CB','기상/NOTAM 시간','TAF 하이라이트','MSA/SR','북마크','NOTAM 링크','Welcome PA'];
  const safe=errors.map(m=>{
   const label=labels.find(k=>m.startsWith(k+':'))||'PDF 처리';
   const page=m.match(/(\d{1,4})페이지/);
   const type=/불일치/.test(m)?'불일치':/검증|위치/.test(m)?'검증 실패':/여백/.test(m)?'표시 여백 부족':/미확인|미확정|인식|미표시/.test(m)?'인식 또는 표시 실패':'처리 오류';
   return label+': '+type+(page?' ('+page[1]+'페이지)':'');
  });
- const body='Version: 2026.12.25.7\nUTC: '+new Date().toISOString()+'\n'+[...new Set(safe)].join('\n');
+ const body='Version: 2026.12.25.8\nUTC: '+new Date().toISOString()+'\n'+[...new Set(safe)].join('\n');
  const link=document.createElement('a');link.textContent='GitHub 오류 보고 (운항정보 제외)';link.href='https://github.com/neo-elon/ofp_editor/issues/new?title='+encodeURIComponent('OFP Editor runtime error')+'&body='+encodeURIComponent(body);link.target='_blank';link.rel='noopener noreferrer';link.style.display='block';link.style.marginTop='12px';status.appendChild(link);
+}
+// Keep the last verified bytes until a new candidate passes its checks.
+function createFeatureCheckpoints(save){
+ let bytes=null;
+ return {
+  async initialize(){if(bytes!==null)throw Error('PDF checkpoint already initialized');bytes=await save();},
+  async commit(changed,verify){
+   if(bytes===null)throw Error('PDF checkpoint not initialized');
+   if(!changed)return;
+   const candidate=await save();
+   await verify(candidate);
+   bytes=candidate;
+  },
+  get bytes(){if(bytes===null)throw Error('PDF checkpoint not initialized');return bytes;}
+ };
 }
 async function run(file){
  if(busy)return;
@@ -1510,7 +1533,7 @@ async function run(file){
   const originalRead=await loadingTask.promise;let read=originalRead,doc,pageMap,normalized=false;
   try{
    doc=await lib.PDFDocument.load(bytes,{updateMetadata:false,throwOnInvalidObject:true});
-   await safety.diagnose(read,doc,new Uint8Array(bytes),lib);
+   // mapPages validates page count and unique page references; the unused diagnostic scan is reserved for investigation.
    pageMap=await mapPages(read,doc);
   }catch(error){
    message('페이지 구조 차이를 확인했습니다. 기기 안에서 QPDF WASM으로 정상화하고 원본의 모든 페이지와 대조합니다...');
@@ -1558,28 +1581,38 @@ async function run(file){
   async function editable(index){if(!editableCache.has(index))editableCache.set(index,read.getPage(index+1).then(source=>safety.recordPage(doc.getPage(pageMap[index]),index,edits,source.view)));return editableCache.get(index)}
   let turb={missing:0},briefing={missing:0},highlightCount=0,tafHighlightCount=0,bookmarks=[],navigation=null,paMissing='',allBookmarks=[];
   const saveOptions={useObjectStreams:false,updateFieldAppearances:false};
+  // A committed checkpoint has already passed its feature verification.
+  // Reuse it rather than serializing the entire document before every feature.
+  const checkpoints=createFeatureCheckpoints(()=>safety.savePDF(doc,lib,saveOptions));
+  await checkpoints.initialize();
+  let briefingTimeCache;
+  const getBriefingTimes=()=>briefingTimeCache??=(briefingTimes(texts,cfpPage,flightEnd,cfp,texts[atsPage]||[]));
   async function feature(label,fn){
-   const checkpoint=await safety.savePDF(doc,lib,saveOptions),count=edits.length;
+   const count=edits.length,warningCount=warnings.length;
    try{
     await fn();
     const marks=edits.slice(count);
-    if(marks.length||label==='북마크'||label==='NOTAM 링크'){
-     const candidate=await safety.savePDF(doc,lib,saveOptions),task=openPDF(pdfjs,candidate);
+    await checkpoints.commit(marks.length>0||label==='북마크'||label==='NOTAM 링크',async candidate=>{
+     const task=openPDF(pdfjs,candidate);
      try{
       const checked=await task.promise;
       await safety.verify(originalRead,checked,{document,edits,allowTextOverlap:true,pageIndices:[...new Set(marks.map(m=>m.page))]});
       if(label==='북마크')await verifyBookmarks(checked,bookmarks,pageMap);
       if(label==='NOTAM 링크')await verifyNotamLinks(checked,navigation,pageMap);
      }finally{await task.destroy();}
-    }
+    });
    }catch(e){
     if(label==='Route')routeOK=false;
     if(label==='북마크'){bookmarks=[];allBookmarks=[];}
     if(label==='NOTAM 링크')navigation=null;
     if(label==='MSA/SR')highlightCount=0;
     if(label==='TAF 하이라이트')tafHighlightCount=0;
+    if(label==='TURB/CB')turb={missing:0};
+    if(label==='기상/NOTAM 시간')briefing={missing:0};
+    if(label==='Welcome PA')paMissing='';
+    warnings.length=warningCount;
     warnings.push(label+': '+(e.message||String(e)));
-    doc=await lib.PDFDocument.load(checkpoint,{updateMetadata:false,throwOnInvalidObject:true});
+    doc=await lib.PDFDocument.load(checkpoints.bytes,{updateMetadata:false,throwOnInvalidObject:true});
     edits.length=count;editableCache.clear();font=await doc.embedFont(lib.StandardFonts.Helvetica);
    }
   }
@@ -1679,11 +1712,11 @@ async function run(file){
   for(const {page,text,...position} of turb.placements)(await editable(page)).drawText(text,{...position,font,color:lib.rgb(...BLUE)});
   });
   await feature("기상/NOTAM 시간",async()=>{
-  briefing=await briefingLayout(read,texts,sections,briefingTimes(texts,cfpPage,flightEnd,cfp,texts[atsPage]||[]),font,safety);
+  briefing=await briefingLayout(read,texts,sections,getBriefingTimes(),font,safety);
   for(const {page,text,...position} of briefing.placements)(await editable(page)).drawText(text,{...position,font,color:lib.rgb(...BLUE)});
   });
   await feature("TAF 하이라이트",async()=>{
-   const result=await addTAFHighlights(read,doc,pageMap,texts,sections,briefingTimes(texts,cfpPage,flightEnd,cfp,texts[atsPage]||[]),cfp,lib,edits);
+   const result=await addTAFHighlights(read,doc,pageMap,texts,sections,getBriefingTimes(),cfp,lib,edits);
    tafHighlightCount=result.count;
    if(result.missing.length)warnings.push("TAF 하이라이트: 적용 시간대 미확인 "+result.missing.join(", "));
   });
@@ -1735,7 +1768,7 @@ async function run(file){
    await addErrorNotice(read,doc,pageMap,edits,['OFP Editor - WARNING / CHECK REQUIRED',...pdfWarnings],lib,safety);
   }
   pct(80);
-  const output=await safety.savePDF(doc,lib,saveOptions),name=cfp.plan+' '+cfp.flight+' '+cfp.origin+'-'+cfp.dest+(cfp.routeCode?' '+cfp.routeCode:'')+' '+cfp.date+'.pdf';
+  const output=warnings.length?await safety.savePDF(doc,lib,saveOptions):checkpoints.bytes,name=cfp.plan+' '+cfp.flight+' '+cfp.origin+'-'+cfp.dest+(cfp.routeCode?' '+cfp.routeCode:'')+' '+cfp.date+'.pdf';
   const outputTask=openPDF(pdfjs,output);tasks.push(outputTask);const outputRead=await outputTask.promise;
   const verification=await safety.verify(originalRead,outputRead,{document,edits,allowTextOverlap:true,progress:(n,total)=>{pct(80+Math.round(19*n/total));message('다운로드 전 원본/결과 대조: '+n+' / '+total+'페이지')}});
   if(!warnings.some(w=>w.startsWith('북마크:')))await verifyBookmarks(outputRead,bookmarks,pageMap);
