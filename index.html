@@ -30,7 +30,7 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.25.3</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.25.4</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -38,7 +38,7 @@ html,body{overscroll-behavior-y:none}
 <section class="features" aria-labelledby="features-title"><h2 id="features-title">주요 기능</h2>
 <ul>
 <li>CFP/ATS Route를 비교해 일치하면 (Checked)를 표시하고, 불일치 구간은 빨간 밑줄로 표시합니다. 기번(REG) 불일치도 경고합니다.</li>
-<li>CFP Route, DISC, ETD/ETA, EDTO Entry/Exit, TURB/CB 구간 시간, 승객 인원 합계 등 필요한 표시를 PDF에 추가합니다.</li>
+<li>CFP Route, DISC, 2ND-$ 연료/시간 차이, ETD/ETA, EDTO Entry/Exit, TURB/CB 구간 시간, 승객 인원 합계 등 필요한 표시를 PDF에 추가합니다.</li>
 <li>MSA 10,000ft 이상 및 SR 05 이상을 노란색으로 표시하고, 기상/NOTAM에 공항 및 FIR 예정 시간을 추가하고 해당 시각의 TAF 구간(TEMPO 제외)을 노란색으로 표시합니다.</li>
 <li>Welcome PA 대상 공항은 첫 장에 도착공항 명칭을 한글과 영문으로 표시합니다.</li>
 <li>Flight Plan, Weather Briefing, NOTAM과 하위 항목의 책갈피를 만듭니다.</li>
@@ -442,6 +442,39 @@ async function addWelcomePA(read,doc,editable,edits,cfp,font,lib,safety,flightTi
   }
  }
  return '첫 장에 표시할 빈 공간이 부족함';
+}
+
+// Compare second-cost option with primary CFP TRIP, not total takeoff fuel.
+function secondCostDifference(lines){
+ const rows=lines.map(line=>String(line).trim());
+ const options=rows.map((line,index)=>({line,index})).filter(r=>/^2ND\s*-\s*\$/i.test(r.line));
+ if(!options.length)return null;
+ if(options.length!==1)abort('2ND-$ 행을 확정하지 못했습니다.');
+ const option=options[0];
+ const header=rows.slice(0,option.index).map((line,index)=>({line,index})).filter(r=>/^FUEL\s+TIME\s+DIST\s+NAM\b/i.test(r.line));
+ if(header.length!==1)abort('CFP FUEL/TIME 표를 확정하지 못했습니다.');
+ const units=rows.slice(0,header[0].index).filter(line=>/\b100\s*(?:LBS?|KGS?)\s*$/i.test(line)).map(line=>line.match(/\b100\s*(LBS?|KGS?)\s*$/i)[1].toUpperCase().startsWith('LB')?'LBS':'KG');
+ if(units.length!==1)abort('CFP 연료 단위 미확인');
+ const trips=rows.slice(header[0].index+1,option.index).filter(line=>/^TRIP\b/i.test(line));
+ const trip=trips.length===1?trips[0].match(/^TRIP\s+(\d{3,5})\s+(\d{1,2})[.:+]([0-5]\d)(?=\s|$)/i):null;
+ const second=option.line.match(/^2ND\s*-\s*\$\s+(\d{2,3})\s+(\d{3,5})\s+(\d{1,2})[.:+]([0-5]\d)\s*$/i);
+ if(!trip||!second||Number(trip[1])===0||Number(second[2])===0)abort('TRIP 또는 2ND-$ 연료/시간 미확인');
+ const fuel=(Number(second[2])-Number(trip[1]))*100;
+ const minutes=Number(second[3])*60+Number(second[4])-Number(trip[2])*60-Number(trip[3]);
+ const signed=n=>(n<0?'-':'+')+Math.abs(n).toLocaleString('en-US');
+ return {row:option.index,fuel,minutes,unit:units[0],text:signed(fuel)+' '+units[0]+' / '+signed(minutes)+' MIN'};
+}
+async function secondCostLayout(source,font,safety){
+ const rows=await cachedRows(source),diff=secondCostDifference(rows.map(r=>r.text));
+ if(!diff)return null;
+ if(source.rotate!==0||source.view[0]!==0||source.view[1]!==0)abort('2ND-$ 페이지 좌표 미확인');
+ const row=rows[diff.row],x=rowRect(row,0,row.text.length)[2]+8,y=row.y;
+ const clear=await safety.whitespace(source,document);
+ for(const size of [10,9,8]){
+  const right=x+textWidth(font,diff.text,size);
+  if([x,y,right].every(Number.isFinite)&&x>=2&&y-size*.3-2>=0&&y+size+2<=source.view[3]&&right+2<=source.view[2]&&clear([x-2,y-size*.3-2,right+2,y+size+2]))return {text:diff.text,x,y,size};
+ }
+ abort('2ND-$ 오른쪽에 연료/시간 차이를 표시할 여백이 부족합니다.');
 }
 
 const PAX_HEADING=/^(?:\d+\.\s*)?PAX\s*\/\s*CARGO\s+RESERVATION\s*$/i;
@@ -1458,7 +1491,7 @@ function offerErrorReport(messages){
   const type=/불일치/.test(m)?'불일치':/검증|위치/.test(m)?'검증 실패':/여백/.test(m)?'표시 여백 부족':/미확인|미확정|인식|미표시/.test(m)?'인식 또는 표시 실패':'처리 오류';
   return label+': '+type+(page?' ('+page[1]+'페이지)':'');
  });
- const body='Version: 2026.12.25.3\nUTC: '+new Date().toISOString()+'\n'+[...new Set(safe)].join('\n');
+ const body='Version: 2026.12.25.4\nUTC: '+new Date().toISOString()+'\n'+[...new Set(safe)].join('\n');
  const link=document.createElement('a');link.textContent='GitHub 오류 보고 (운항정보 제외)';link.href='https://github.com/neo-elon/ofp_editor/issues/new?title='+encodeURIComponent('OFP Editor runtime error')+'&body='+encodeURIComponent(body);link.target='_blank';link.rel='noopener noreferrer';link.style.display='block';link.style.marginTop='12px';status.appendChild(link);
 }
 async function run(file){
@@ -1593,7 +1626,11 @@ async function run(file){
    const source=await read.getPage(discPage+1),{text:label,...position}=await discLayout(source,text,font);
    (await editable(discPage)).drawText(label,{...position,font,color:lib.rgb(...BLUE)});
   });
-  await feature("REFILE 연료 차이",async()=>{
+  await feature("2ND-$ 연료/시간 차이",async()=>{
+    const source=await read.getPage(cfpPage+1),position=await secondCostLayout(source,font,safety);
+    if(position){const {text,...layout}=position;(await editable(cfpPage)).drawText(text,{...layout,font,color:lib.rgb(...BLUE)});}
+   });
+   await feature("REFILE 연료 차이",async()=>{
    for(let i=cfpPage;i<flightEnd;i++){
     if(!(texts[i]||[]).some(t=>/\bPLANNED\s+R\/?F\s+AT\s+REFILE\s+POINT\b/i.test(t)))continue;
     const source=await read.getPage(i+1),rows=await cachedRows(source);

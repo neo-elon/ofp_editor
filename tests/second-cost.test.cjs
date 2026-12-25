@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const source=fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
+const context=vm.createContext({abort:s=>{throw Error(s)}});
+vm.runInContext(source.slice(source.indexOf('function secondCostDifference('),source.indexOf('const PAX_HEADING=')),context);
+const {secondCostDifference}=context;
+const rows=(fuel,time,optionFuel,optionTime,unit='100LBS')=>['A/C REG.MK ENGINE UNIT','789 HL0000 ENGINE '+unit,'FUEL TIME DIST NAM PLAN','TRIP '+fuel+' '+time+' 1000 1000 SOW 11111','RESERVE 0040 00.30','PLN TAKEOFF 2222 15.00','2ND-$ 330 '+optionFuel+' '+optionTime];
+const check=(input,fuel,minutes,text)=>{const d=secondCostDifference(input);assert.equal(d.fuel,fuel);assert.equal(d.minutes,minutes);assert.equal(d.text,text);};
+check(rows('0500','03.10','0510','03.10'),1000,0,'+1,000 LBS / +0 MIN');
+check(rows('1300','10.55','1330','11.15'),3000,20,'+3,000 LBS / +20 MIN');
+check(rows('1700','14.04','1800','14.43'),10000,39,'+10,000 LBS / +39 MIN');
+check(rows('0500','03.10','0490','02.59'),-1000,-11,'-1,000 LBS / -11 MIN');
+check(rows('0500','03.10','0500','03.10','100KG'),0,0,'+0 KG / +0 MIN');
+assert.equal(secondCostDifference(['TRIP 0500 03.10']),null);
+assert.throws(()=>secondCostDifference(rows('0500','03.10','0510','03.60')));
+assert.throws(()=>secondCostDifference(rows('0500','03.10','0510','03.10','LBS')));
+assert.throws(()=>secondCostDifference([...rows('0500','03.10','0510','03.10'),'2ND-$ 330 0520 03.12']));
+console.log('Second-cost fuel and time comparison passed');
