@@ -30,20 +30,21 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.25.6</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.25.7</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
 <div class="progress" id="progress"><div id="bar"></div></div><div id="status" aria-live="polite">CFP/ATS Route 비교 · 표시 추가 · 북마크 생성 · 자동 파일명 저장</div>
 <section class="features" aria-labelledby="features-title"><h2 id="features-title">주요 기능</h2>
 <ul>
-<li>CFP/ATS Route를 비교해 일치하면 (Checked)를 표시하고, 불일치 구간은 빨간 밑줄로 표시합니다. 기번(REG) 불일치도 경고합니다.</li>
-<li>CFP Route, DISC, 2ND-$ 연료/시간 차이, ETD/ETA, EDTO Entry/Exit, TURB/CB 구간 시간, 승객 인원 합계 등 필요한 표시를 PDF에 추가합니다.</li>
-<li>MSA 10,000ft 이상 및 SR 05 이상을 노란색으로 표시하고, 기상/NOTAM에 공항 및 FIR 예정 시간을 추가하고 해당 시각의 TAF 구간(TEMPO 제외)을 노란색으로 표시합니다.</li>
-<li>Welcome PA 대상 공항은 첫 장에 도착공항 명칭을 한글과 영문으로 표시합니다.</li>
-<li>Flight Plan, Weather Briefing, NOTAM과 하위 항목의 책갈피를 만듭니다.</li>
-<li>NOTAM의 파란 밑줄 공항 코드를 누르면 본문으로 이동하고, 본문 제목의 코드를 누르면 헤더로 돌아옵니다.</li>
-<li>원본과 결과를 대조한 뒤 정해진 파일명으로 저장하며, 검증에 실패하면 다운로드를 중단합니다.</li>
+<li>CFP/ATS Route·기번 검증 및 ATS 장비 코드 해설</li>
+<li>DISC 연료, 2ND-$ 연료·시간 차이, REFILE 연료 차이</li>
+<li>ETD/ETA, EDTO Entry/Exit, TURB/CB 구간 시각</li>
+<li>기상·NOTAM 공항/FIR 시각 및 TAF 하이라이트(TEMPO 제외)</li>
+<li>MSA ≥10,000ft / SR ≥05 하이라이트</li>
+<li>승객 합계 및 Welcome PA(도착공항 한·영 명칭, 비행시간)</li>
+<li>북마크 생성 및 NOTAM 양방향 링크</li>
+<li>원본 보존·결과 검증·자동 파일명 저장 및 오류 표시</li>
 </ul></section>
 </section><p class="note">PDF는 서버로 업로드되지 않고 이 기기의 브라우저에서 처리됩니다. 원본은 변경하지 않습니다. 현재 버전은 처음 접속할 때 인터넷 연결이 필요하며, 오프라인 캐시 기능은 아직 포함되지 않았습니다. 회사 보안 규정을 확인하세요.</p></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -1492,7 +1493,7 @@ function offerErrorReport(messages){
   const type=/불일치/.test(m)?'불일치':/검증|위치/.test(m)?'검증 실패':/여백/.test(m)?'표시 여백 부족':/미확인|미확정|인식|미표시/.test(m)?'인식 또는 표시 실패':'처리 오류';
   return label+': '+type+(page?' ('+page[1]+'페이지)':'');
  });
- const body='Version: 2026.12.25.6\nUTC: '+new Date().toISOString()+'\n'+[...new Set(safe)].join('\n');
+ const body='Version: 2026.12.25.7\nUTC: '+new Date().toISOString()+'\n'+[...new Set(safe)].join('\n');
  const link=document.createElement('a');link.textContent='GitHub 오류 보고 (운항정보 제외)';link.href='https://github.com/neo-elon/ofp_editor/issues/new?title='+encodeURIComponent('OFP Editor runtime error')+'&body='+encodeURIComponent(body);link.target='_blank';link.rel='noopener noreferrer';link.style.display='block';link.style.marginTop='12px';status.appendChild(link);
 }
 async function run(file){
