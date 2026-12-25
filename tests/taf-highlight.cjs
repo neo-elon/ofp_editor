@@ -15,10 +15,12 @@ check(taf,[[minute(1,0,1),minute(1,0,1)]],['BECMG:BECMG 2518/2520 33010KT','BECM
 const dest='TAF BBBB 250538Z 2506/2612 17020G30KT 6SM -RA OVC035 TEMPO 2508/2510 19015G25KT 4SM -RA OVC035 FM251010 25009KT P6SM VCSH SCT015 BKN035 FM251500 VRB04KT P6SM SCT015 BKN050 FM252300 13007KT P6SM BKN200 FM261000 15015KT P6SM -SHRA BKN025';
 check(dest,[[minute(21),minute(21)]],['FM:FM251500 VRB04KT P6SM SCT015 BKN050']);
 check(dest,[[minute(10,10),minute(10,10)]],['FM:FM251010 25009KT P6SM VCSH SCT015 BKN035']);
-check(dest,[[minute(9),minute(9)]],['BASE:TAF BBBB 250538Z 2506/2612 17020G30KT 6SM -RA OVC035','TEMP:TEMPO 2508/2510 19015G25KT 4SM -RA OVC035']);
+check(dest,[[minute(9),minute(9)]],['BASE:TAF BBBB 250538Z 2506/2612 17020G30KT 6SM -RA OVC035']);
 const alt='TAF CCCC 250538Z 2506/2612 17020G28KT 5SM -RA OVC035 FM251200 29009KT P6SM VCSH SCT015 OVC025 FM251700 12006KT P6SM SCT015 OVC025 FM252200 09006KT P6SM SCT025 OVC200 PROB30 TEMPO 2523/2601 3SM -RA';
 check(alt,[[minute(22,30),minute(22,30)]],['FM:FM252200 09006KT P6SM SCT025 OVC200']);
-check(alt,[[minute(23,30),minute(0,30,1)]],['FM:FM252200 09006KT P6SM SCT025 OVC200','TEMP:PROB30 TEMPO 2523/2601 3SM -RA']);
+check(alt,[[minute(23,30),minute(0,30,1)]],['FM:FM252200 09006KT P6SM SCT025 OVC200']);
+const prob=alt.replace('PROB30 TEMPO','PROB30');
+check(prob,[[minute(23,30),minute(0,30,1)]],['FM:FM252200 09006KT P6SM SCT025 OVC200','TEMP:PROB30 2523/2601 3SM -RA']);
 const year='TAF DDDD 312300Z 3123/0124 00000KT CAVOK FM010010 09005KT 9999 BKN030';
 const n=Date.UTC(2027,0,1,0,10)/60000;
 check(year,[[n,n]],['FM:FM010010 09005KT 9999 BKN030'],{date:'31 Dec 2026'});
@@ -36,5 +38,5 @@ const read={numPages:3,getPage:async n=>({index:n-1,view:[0,0,595,842],rotate:0}
  const result=await addTAFHighlights(read,doc,[0,1,2],texts,{'Weather Briefing':1},times,cfp,{rgb:()=>{},BlendMode:{Multiply:'Multiply'}},marks);
  assert.equal(result.count,2);assert.equal(result.missing.length,0);assert.equal(marks.length,3);
  assert.ok(marks.every(m=>m.page===2&&m.kind==='planHighlight'));
- console.log('TAF date, FM/BECMG/TEMPO/PROB, airport windows, inline/continuation highlighting passed');
+ console.log('TAF date, FM/BECMG/PROB, TEMPO exclusion, airport windows, inline/continuation highlighting passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
