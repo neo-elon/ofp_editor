@@ -30,7 +30,7 @@ html,body{overscroll-behavior-y:none}
 <body>
 <div id="pullRefresh" role="status" aria-live="polite">아래로 당겨 새로고침</div>
 <!-- Release version: KST YYYY.MM.DD.N; reset N to 1 on a new date. -->
-<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.23.2</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
+<header><div class="wrap"><h1>OFP Editor <span class="version">v.2026.12.25.1</span></h1><p>Operational Flight Plan · PDF 자동 수정</p>
 </div></header>
 <main class="wrap"><section class="panel">
 <div class="drop" id="drop" tabindex="0" role="button"><strong>OFP PDF 파일 선택</strong><small>PDF를 선택하거나 이곳에 드래그하세요.</small><button id="choose" type="button">PDF 선택</button><input id="file" type="file" accept=".pdf,application/pdf"></div>
@@ -48,7 +48,7 @@ html,body{overscroll-behavior-y:none}
 </section><p class="note">PDF는 서버로 업로드되지 않고 이 기기의 브라우저에서 처리됩니다. 원본은 변경하지 않습니다. 현재 버전은 처음 접속할 때 인터넷 연결이 필요하며, 오프라인 캐시 기능은 아직 포함되지 않았습니다. 회사 보안 규정을 확인하세요.</p></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="pdf-safety.js?v=2026122302"></script>
+<script src="pdf-safety.js?v=2026122501"></script>
 <script>
 (function(){
 'use strict';
@@ -474,12 +474,34 @@ async function discLayout(page,text,font){
  for(let size=10;size>=6;size-=.5)if(x+textWidth(font,text,size)+5<=page.view[2])return {text,x,y:row.y,size};
  abort('DISC FUEL DUE TO 줄 오른쪽에 DISC 값을 표시할 여백이 부족합니다.');
 }
+// ETP times are in the EDTO summary, not necessarily in the route log.
+function turbETPKey(token){
+ const m=String(token).trim().match(/^ETP\s*0*(\d{1,2})$/i);
+ return m?'ETP'+Number(m[1]):null;
+}
+function addTurbETPTimes(texts,start,end,times,arrivalMinute){
+ // Only read the main CFP's EDTO table and the POINT side of POINT / ALT.
+ // The ALT value is diversion time, not the elapsed time to ETP.
+ let inTable=false;
+ for(let i=start;i<end;i++)for(const raw of texts[i]||[]){
+  const line=raw.trim();
+  if(/^REFILE\s+FLT\s+PLAN\b/i.test(line)||/^\(FPL-/i.test(line)||/^I\s+HEREBY\s+RELEASE\b/i.test(line))return;
+  if(/^EDTO\s+EQUAL\s+TIME\s+POINT\s+DATA\b/i.test(line)){inTable=true;continue;}
+  if(!inTable)continue;
+  const m=line.match(/^\*?\s*(ETP\s*\d{1,2})\s*\*?\s+([A-Z]{4})\s*\/\s*([A-Z]{4})\s+\d{1,5}\s*\/\s*\d{1,5}\s+[PM]\d{2,3}\s*\/\s*[PM]\d{2,3}\s+[\d,]+\s+[\d,]+\s+[+-]?[\d,]+\s+(\d{1,2})[.:]([0-5]\d)\s*\/\s*\d{1,2}[.:][0-5]\d(?:\s*\*)?$/i);
+  if(!m)continue;
+  const key=turbETPKey(m[1]),minute=Number(m[4])*60+Number(m[5]);
+  if(!key||minute>arrivalMinute||minute<=0)continue;
+  const time=String(Number(m[4])).padStart(2,'0')+':'+m[5];
+  if(!times.has(key))times.set(key,time);else if(times.get(key)!==time)times.set(key,null);
+ }
+}
 function turbWaypointTimes(texts,start,end,dest,origin){
  const times=new Map(),points=[];let arrived=false;
  for(let i=start;i<end&&!arrived;i++)for(const line of texts[i]||[]){
   const m=line.match(/^([A-Z0-9]{2,15})\s+([EW])\s*(\d{3})\s+(\d{2}\.\d+)\s+\d{3}\s+\/.*?\s+(\d{2})\.([0-5]\d)\s+\d+\/(?:\s|$)/i);
   if(!m)continue;
-  const name=m[1].toUpperCase(),time=m[5]+':'+m[6],minute=Number(m[5])*60+Number(m[6]);
+  const name=turbETPKey(m[1])||m[1].toUpperCase(),time=m[5]+':'+m[6],minute=Number(m[5])*60+Number(m[6]);
   if(!times.has(name))times.set(name,time);else if(times.get(name)!==time)times.set(name,null);
   const deg=Number(m[3]),min=Number(m[4]);
   points.push({lon:deg<=180&&min<60&&(deg<180||min===0)?(m[2].toUpperCase()==='W'?-1:1)*(deg+min/60):null,minute});
@@ -488,11 +510,12 @@ function turbWaypointTimes(texts,start,end,dest,origin){
  if(!arrived)return new Map();
  if(/^[A-Z]{4}$/.test(origin||'')&&origin!==dest)times.set(origin,'00:00');
  times.points=points;
+ addTurbETPTimes(texts,start,end,times,points[points.length-1].minute);
  return times;
 }
 function turbBoundaryMinutes(token,times){
  const m=token.match(/^([EW])(\d{3})$/);
- if(!m){const t=times.get(token);return t?[Number(t.split(':')[0])*60+Number(t.split(':')[1])]:[];}
+ if(!m){const t=times.get(turbETPKey(token)||token);return t?[Number(t.split(':')[0])*60+Number(t.split(':')[1])]:[];}
  const deg=Number(m[2]);if(deg>180)return [];
  const target=(m[1]==='W'?-1:1)*deg,points=times.points||[],hits=new Set();
  const wrap=x=>((x+180)%360+360)%360-180;
@@ -511,9 +534,9 @@ function turbBoundaryMinutes(token,times){
 function turbRangeLabels(line,times){
  const labels=[];let missing=0;
  const fmt=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
- for(const m of line.matchAll(/\bFROM\s+([A-Z0-9]{2,15})(?:\s*\(\d{1,3}[:.]\d{2}\))?\s+TO\s+(?:TO\s+)?([A-Z0-9]{2,15})(?:\s*\(\d{1,3}[:.]\d{2}\))?(?=\s|$|[,.;])/gi)){
+ for(const m of line.matchAll(/\b(?:FROM|FR)\s+((?:ETP\s*\d{1,2})(?![A-Z0-9])|[A-Z0-9]{2,15})(?:\s*\(\d{1,3}[:.]\d{2}\))?\s+TO\s+(?:TO\s+)?((?:ETP\s*\d{1,2})(?![A-Z0-9])|[A-Z0-9]{2,15})(?:\s*\(\d{1,3}[:.]\d{2}\))?(?=\s|$|[,.;])/gi)){
   if(Array.from(m[0].matchAll(/\(\d{1,3}[:.]\d{2}\)/g)).length===2)continue;
-  const a=m[1].toUpperCase(),b=m[2].toUpperCase(),pairs=[];
+  const a=m[1].toUpperCase().replace(/\s+/g,' '),b=m[2].toUpperCase().replace(/\s+/g,' '),pairs=[];
   for(const from of turbBoundaryMinutes(a,times))for(const to of turbBoundaryMinutes(b,times))if(from<=to)pairs.push([from,to]);
   if(pairs.length!==1){missing++;continue;}
   labels.push(a+'('+fmt(pairs[0][0])+') ~ '+b+'('+fmt(pairs[0][1])+')');
@@ -1297,7 +1320,7 @@ function offerErrorReport(messages){
   const type=/불일치/.test(m)?'불일치':/검증|위치/.test(m)?'검증 실패':/여백/.test(m)?'표시 여백 부족':/미확인|미확정|인식|미표시/.test(m)?'인식 또는 표시 실패':'처리 오류';
   return label+': '+type+(page?' ('+page[1]+'페이지)':'');
  });
- const body='Version: 2026.12.23.2\nUTC: '+new Date().toISOString()+'\n'+[...new Set(safe)].join('\n');
+ const body='Version: 2026.12.25.1\nUTC: '+new Date().toISOString()+'\n'+[...new Set(safe)].join('\n');
  const link=document.createElement('a');link.textContent='GitHub 오류 보고 (운항정보 제외)';link.href='https://github.com/neo-elon/ofp_editor/issues/new?title='+encodeURIComponent('OFP Editor runtime error')+'&body='+encodeURIComponent(body);link.target='_blank';link.rel='noopener noreferrer';link.style.display='block';link.style.marginTop='12px';status.appendChild(link);
 }
 async function run(file){
